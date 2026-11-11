@@ -7,6 +7,9 @@ Reusable agent skills for coding agents. Installable skills live in
   ASCII-only and free of invisible, BiDi, and control characters (Trojan
   Source), in any project. Checks files, file names, added lines, commit
   messages, and pull request titles.
+- [`hunk-open`](./skills/hunk-open/SKILL.md): open a [Hunk](https://hunk.dev)
+  diff review for the user in a new Herdr or tmux tab, annotate it with an
+  explanation of each change, and pick up the user's review notes afterwards.
 - [`jj-vcs`](./skills/jj-vcs/SKILL.md): Jujutsu (jj) version-control workflow.
 
 ## Installation
