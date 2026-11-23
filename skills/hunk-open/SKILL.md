@@ -51,10 +51,11 @@ the same repository.
 Load the session commands with `hunk skill show hunk-review`, then read the
 structure with `hunk session review <id> --json`.
 
-Write the explanation as one batch:
+Write the explanation as one batch, applied through this skill's
+`apply-notes.sh`:
 
 ```bash
-hunk session comment apply <id> --stdin --focus <<'JSON'
+bash <skill-dir>/apply-notes.sh <id> --focus <<'JSON'
 {"comments":[{"filePath":"<path>","newLine":<n>,"summary":"<what changed>","rationale":"<why>"}]}
 JSON
 ```
@@ -62,8 +63,11 @@ JSON
 Write one note per logical change, anchored on the line where that change is
 easiest to recognise: `summary` says what changed, `rationale` says why. A
 logical change spanning several hunks or files gets one note, on its most
-telling line. This step is complete when every logical change in the review
-has exactly one note.
+telling line. Keep each note at most 4095 bytes (summary, blank line, and
+rationale): Hunk drops the whole session, the user's notes included, on a
+larger note, so the script applies nothing until every note fits. It names the
+notes to shorten or split. This step is complete when every logical change in
+the review has exactly one note and the batch is applied.
 
 ## 4. Hand over
 
@@ -79,7 +83,8 @@ hunk session comment list <id> --type user --json
 ```
 
 Handle each note, then answer it in place with
-`hunk session comment add <id> --reply-to <note-id> --summary "<what you did>"`.
+`hunk session comment add <id> --reply-to <note-id> --summary "<what you did>"`,
+keeping each reply at most 4095 bytes.
 After changing code, refresh the same session with
 `hunk session reload <id> -- <arguments from step 1>` and add notes for the new changes.
 This step is complete when every user note has a reply.
