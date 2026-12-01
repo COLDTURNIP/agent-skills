@@ -36,6 +36,9 @@ Editor and diff-tool forms hang or fail without a terminal; use the agent form.
 | `jj squash -i`, `jj resolve` | pass paths; edit conflict markers in the files |
 
 - `jj diff --git` prints a unified diff; the default format is easy to misread.
+- Path arguments (filesets) resolve against the current directory, even with
+  `-R <repo>`; run jj from inside the repository, or write
+  `root:"<repo-relative path>"`.
 - Every jj command snapshots the working copy, so new files land in `@` at once.
   Add build output and secrets to `.gitignore`, then `jj file untrack <paths>`.
 - In a colocated repo (`.jj` beside `.git`), git is read-only and a detached
