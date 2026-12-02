@@ -61,7 +61,9 @@ JSON
 ```
 
 Write one note per logical change, anchored on the line where that change is
-easiest to recognise: `summary` says what changed, `rationale` says why. A
+easiest to recognise: `summary` says what changed, `rationale` says why.
+Write both in Simplified Technical English, as the `technical-english` skill
+describes. A
 logical change spanning several hunks or files gets one note, on its most
 telling line. Keep each note at most 4095 bytes (summary, blank line, and
 rationale): Hunk drops the whole session, the user's notes included, on a
