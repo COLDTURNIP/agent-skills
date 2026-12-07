@@ -8,9 +8,9 @@ Reusable agent skills for coding agents. Installable skills live in
   Source), in any project. Checks files, file names, added lines, commit
   messages, and pull request titles.
 - [`hunk-open`](./skills/hunk-open/SKILL.md): open a [Hunk](https://hunk.dev)
-  diff review for the user in a new Herdr or tmux tab, annotate it with an
-  explanation of each change, and read the user's review notes after the
-  review.
+  diff review for the user in a new Herdr app, Herdr, or tmux tab, annotate
+  it with an explanation of each change, and read the user's review notes
+  after the review.
 - [`jj-vcs`](./skills/jj-vcs/SKILL.md): Jujutsu (jj) version-control workflow.
 - [`technical-english`](./skills/technical-english/SKILL.md): write English
   for human readers in ASD-STE100 Simplified Technical English (STE), in any

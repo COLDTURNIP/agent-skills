@@ -1,10 +1,10 @@
 ---
 name: hunk-open
 description: >
-  Open a Hunk diff review for the user in a new Herdr or tmux tab and annotate
-  it with an explanation of each change. Use when the user asks to see or
-  review a diff, or when finished code changes need the user's sign-off before
-  a commit is folded or pushed.
+  Open a Hunk diff review for the user in a new Herdr app, Herdr, or tmux tab
+  and annotate it with an explanation of each change. Use when the user asks
+  to see or review a diff, or when finished code changes need the user's
+  sign-off before a commit is folded or pushed.
 ---
 
 # Hunk open
@@ -39,9 +39,9 @@ background, so the user's focus stays where it is.
 | Exit | Meaning | Next |
 |---|---|---|
 | 0 | Prints `session=<id>` and `location=<where>` | Continue with step 3 |
-| 3 | Not inside Herdr or tmux | Ask the user how they want to review |
+| 3 | Not inside the Herdr app, Herdr, or tmux | Ask the user how they want to review |
 | 4 | Hunk is missing or older than 0.24 | Ask the user how they want to review |
-| 5 | Tab opened, no session appeared | Read the pane named in `location`, report its error |
+| 5 | Tab opened, no session appeared | Read the terminal or pane named in `location` (`hc read <terminal>` in the Herdr app), report its error |
 
 Address the review by `<id>` in every later command: other sessions may show
 the same repository.

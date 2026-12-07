@@ -49,12 +49,19 @@ if [ -z "$version" ] || [ "$major" -lt "$MIN_MAJOR" ] ||
   exit 4
 fi
 
-if [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null 2>&1; then
+hc_space=
+if [ -n "${HC_TERMINAL_ID:-}" ] && command -v hc >/dev/null 2>&1; then
+  hc_space=$(hc get --json "$HC_TERMINAL_ID" 2>/dev/null |
+    { grep -oE '"herdr\.space": *"[^"]+"' || true; } | head -n 1 | cut -d'"' -f4)
+fi
+if [ -n "$hc_space" ]; then
+  mux=hc
+elif [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null 2>&1; then
   mux=herdr
 elif [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
   mux=tmux
 else
-  echo "hunk-open: not inside Herdr or tmux" >&2
+  echo "hunk-open: not inside the Herdr app, Herdr, or tmux" >&2
   exit 3
 fi
 
@@ -71,6 +78,26 @@ done
 before=$(session_ids)
 
 case "$mux" in
+  hc)
+    # The Herdr app shows a herdr-core terminal with these labels as a new tab.
+    tab=tb$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    created=$(hc run --bg --json --no-parent --cwd "$cwd" \
+      --label "herdr.space=$hc_space" --label "herdr.tab=$tab" -- hunk "$@")
+    pane=$(printf '%s' "$created" | grep -oE '"address": *"[^"]+"' | head -n 1 | cut -d'"' -f4)
+    if [ -z "$pane" ]; then
+      echo "hunk-open: hc run returned no terminal: $created" >&2
+      exit 5
+    fi
+    if command -v herdr-app >/dev/null 2>&1; then
+      for _ in $(seq 1 20); do
+        if herdr-app do tab.rename "{\"id\":\"$tab\",\"name\":\"$label\"}" 2>/dev/null | grep -q '"ok": *true'; then
+          break
+        fi
+        sleep 0.5
+      done
+    fi
+    location="Herdr app tab $label, hc terminal $pane"
+    ;;
   herdr)
     created=$(herdr tab create --cwd "$cwd" --label "$label" --no-focus)
     pane=$(printf '%s' "$created" | grep -oE '"pane_id": *"[^"]+"' | head -n 1 | cut -d'"' -f4)
