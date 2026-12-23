@@ -214,7 +214,10 @@ mandatory field has no content, write "none".
    `0. Do nothing / defer / document only` is always there. Add
    "Evaluate first" when more evidence can change the decision. For each
    option, give the diff size (an estimate in lines) and the number of new
-   concepts.
+   concepts. For each option that is not the recommendation, option 0
+   included, give the reason against it: its cost or risk compared with the
+   recommendation. The user often does not know the code behind the
+   decision.
 8. **Cost to reviewers**: each new setting, field, state, or concept that a
    reviewer must learn.
 9. **Recommendation**: the option number and a one-line reason. Then, for
