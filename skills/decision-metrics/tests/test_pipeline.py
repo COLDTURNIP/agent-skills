@@ -341,6 +341,200 @@ def sufficiency_case(root):
     return open(os.path.join(rundir, "aggregate.txt")).read()
 
 
+P20 = "s-20270105-1212"  # questions of one marker in two dialog calls
+P21 = "s-20270105-1313"  # dialog call with a null question
+P22 = "s-20270105-1414"  # dialog call with its arguments as a JSON string
+
+
+def dialog_and_input_case(root):
+    """Run the pipeline on one session with answers in more calls and malformed input.
+
+    Return the run folder. The session has: the questions of one marker
+    in two dialog calls, each answer with a follow-up label; a call with a
+    null question; calls with empty or malformed answers; a call with its
+    arguments as a JSON string; a call with arguments that are not JSON;
+    two calls with no call ID.
+    """
+    sessions = os.path.join(root, "input-sessions")
+    s = Session("X", "2027-01-05T07:00:00.000Z", "/home/someone/x")
+    s.user("2027-01-05T08:00:00.000Z", "go")
+    s.agent("2027-01-05T08:01:00.000Z", "round in two calls",
+            [("g1", [(f"[packet:{P20}#Q1] First?", ["a (Recommended)", "b"])])])
+    s.result("2027-01-05T08:02:00.000Z", "g1",
+             {"answers": [{"questionIndex": 0, "kind": "custom", "answer": "a, but is that safe"}]})
+    s.agent("2027-01-05T08:03:00.000Z", "",
+            [("g2", [(f"[packet:{P20}#Q2] Second?", ["c (Recommended)", "d"])])])
+    s.result("2027-01-05T08:04:00.000Z", "g2",
+             {"answers": [{"questionIndex": 0, "kind": "custom", "answer": "c, but what if it fails"}]})
+    s.add("2027-01-05T08:05:00.000Z", {"role": "assistant", "content": [
+        {"type": "toolCall", "id": "n1", "name": "ask_user_question", "arguments": {"questions": [
+            None, {"question": f"[packet:{P21}] Pick?", "header": "h",
+                   "options": [{"label": "e (Recommended)"}, {"label": None}, 7]}]}}]})
+    s.result("2027-01-05T08:06:00.000Z", "n1",
+             {"answers": [{"questionIndex": 1, "kind": "single", "answer": "e (Recommended)"}]})
+    empty = (("e1", {"questionIndex": 0, "kind": "single", "answer": ""}),
+             ("e2", {"questionIndex": 0, "kind": "custom", "answer": "  "}),
+             ("e3", None),
+             ("e4", {"questionIndex": 0, "kind": "multi", "selected": ["", None]}))
+    for i, (cid, answer) in enumerate(empty):
+        s.agent(f"2027-01-05T08:1{i}:00.000Z", "", [(cid, [("Empty?", ["p (Recommended)", "q"])])])
+        s.result(f"2027-01-05T08:1{i}:30.000Z", cid, {"answers": [answer]})
+    s.add("2027-01-05T08:20:00.000Z", {"role": "assistant", "content": [
+        {"type": "toolCall", "id": "j1", "name": "ask_user_question", "arguments": json.dumps(
+            {"questions": [{"question": f"[packet:{P22}] As a string?", "options": [{"label": "t"}]}]})},
+        {"type": "toolCall", "id": "j2", "name": "ask_user_question", "arguments": '{"questions": [no json'},
+        {"type": "toolCall", "id": "j3", "name": "ask_user_question", "arguments": {"questions": None}}]})
+    for minute in ("21", "22"):
+        s.add(f"2027-01-05T08:{minute}:00.000Z", {"role": "assistant", "content": [
+            {"type": "toolCall", "name": "ask_user_question",
+             "arguments": {"questions": [{"question": "No ID?", "options": ["r"]}]}}]})
+    s.user("2027-01-05T08:30:00.000Z", "done")
+    s.write(os.path.join(sessions, "--input--", "2027-01-05T07-00-00-000Z_X.jsonl"))
+    old = Session("O", "2027-01-05T07:00:00.000Z", "/home/someone/o")  # old harness layout
+    for i, result in enumerate(({"results": [{"selectedOptions": [""], "customInput": ""}]}, {"results": [None]})):
+        cid = f"o{i + 1}"
+        old.add(f"2027-01-05T09:0{i}:00.000Z", {"role": "assistant", "content": [
+            {"type": "toolCall", "id": cid, "name": "ask",
+             "arguments": {"questions": [{"question": "Old?", "options": ["u", "v"], "recommended": 0}]}}]})
+        old.result(f"2027-01-05T09:0{i}:30.000Z", cid, result)
+    old.write(os.path.join(sessions, "old-input", "2027-01-05T07-00-00-000Z_O.jsonl"))
+    tags = os.path.join(root, "input-projects.tsv")
+    open(tags, "w").write("longhorn\t/synthetic/none/\n")
+    rundir = os.path.join(root, "input-run")
+    data = os.path.join(rundir, "data")
+    run([os.path.join(SCRIPTS, "extract.py"), "--start", "2027-01-04", "--end", "2027-01-06",
+         "--projects", tags, sessions, data])
+    run([os.path.join(SCRIPTS, "make_batches.py"), data, "100000", "100000"])
+    labels = os.path.join(rundir, "labels")
+    os.makedirs(labels)
+    for name in sorted(os.listdir(os.path.join(data, "batches"))):
+        batch = os.path.join(data, "batches", name)
+        lpath = os.path.join(labels, name.replace(".jsonl", ".tsv"))
+        with open(lpath, "w") as f:
+            for x in jsonl(batch):
+                if x["kind"] == "R":
+                    row = [x["id"], "new-task", "-", "-", "-"]
+                elif x["outcome_by_script"] == "needs-classification":
+                    row = [x["id"], "decision-answer", "raise-risk", "partial", "scope"]
+                else:
+                    row = [x["id"], "decision-answer", "-", x["outcome_by_script"], "scope"]
+                f.write("\t".join(row + ["synthetic note"]) + "\n")
+        run([os.path.join(SCRIPTS, "check_labels.py"), batch, lpath])
+    run([os.path.join(SCRIPTS, "aggregate.py"), rundir])
+    return rundir
+
+
+def label_rule_cases(root):
+    """Return {case: (check_labels.py fails, want fails)} for rows against the rules of each item kind."""
+    batch = os.path.join(root, "rules-batch.jsonl")
+    with open(batch, "w") as f:
+        for x in ({"id": "r1", "kind": "R"}, {"id": "g1", "kind": "G", "questions": [{"q": 1}]},
+                  {"id": "s1#0", "kind": "S", "outcome_by_script": "agree"},
+                  {"id": "s2#0", "kind": "S", "outcome_by_script": "needs-classification"}):
+            f.write(json.dumps(x) + "\n")
+    good = {"r1": ["new-task", "-", "-", "-"], "g1#Q1": ["decision-answer", "-", "agree", "scope"],
+            "s1#0": ["decision-answer", "-", "agree", "scope"], "s2#0": ["decision-answer", "-", "partial", "scope"]}
+    cases = (  # (name, changed rows, check_labels.py fails)
+        ("valid rows", {}, False),
+        ("15-word note", {"note": " ".join(["w"] * 15)}, False),
+        ("16-word note", {"note": " ".join(["w"] * 16)}, True),
+        ("S: outcome and class '-' for a scripted agree", {"s1#0": ["decision-answer", "-", "-", "-"]}, True),
+        ("S: outcome other than outcome_by_script", {"s1#0": ["decision-answer", "-", "override", "scope"]}, True),
+        ("S: label other than decision-answer", {"s1#0": ["new-task", "-", "agree", "scope"]}, True),
+        ("S: no outcome for a custom answer", {"s2#0": ["decision-answer", "-", "-", "-"]}, True),
+        ("S: no-recommendation for a custom answer",
+         {"s2#0": ["decision-answer", "-", "no-recommendation", "scope"]}, True),
+        ("G: no outcome", {"g1#Q1": ["decision-answer", "-", "-", "-"]}, True),
+        ("G: label other than decision-answer", {"g1#Q1": ["raise-risk", "-", "agree", "scope"]}, True),
+        ("R: outcome without decision-answer", {"r1": ["new-task", "-", "agree", "scope"]}, True),
+        ("R: decision-answer without an outcome", {"r1": ["decision-answer", "-", "-", "-"]}, True),
+        ("R: decision-answer as the second label", {"r1": ["raise-risk", "decision-answer", "agree", "scope"]}, False),
+        ("R: agent-sender with an outcome", {"r1": ["agent-sender", "-", "agree", "scope"]}, True),
+        ("R: agent-sender, decision-answer as the second label, no outcome",
+         {"r1": ["agent-sender", "decision-answer", "-", "-"]}, False),
+        ("R: agent-sender as the second label", {"r1": ["new-task", "agent-sender", "-", "-"]}, True),
+        ("R: class without outcome", {"r1": ["new-task", "-", "-", "scope"]}, True),
+    )
+    result = {}
+    for name, change, want in cases:
+        rows = dict(good, **{k: v for k, v in change.items() if k != "note"})
+        note = change.get("note", "synthetic note")
+        lpath = os.path.join(root, "rules-labels.tsv")
+        with open(lpath, "w") as f:
+            for i, row in rows.items():
+                f.write("\t".join([i] + row + [note]) + "\n")
+        result[name] = (fails([os.path.join(SCRIPTS, "check_labels.py"), batch, lpath]), want)
+    return result
+
+
+def dialog_and_input_checks(root):
+    """Check the answers in more calls, the recorded guide version, and malformed input."""
+    rundir = dialog_and_input_case(root)
+    data = os.path.join(rundir, "data")
+    agg = open(os.path.join(rundir, "aggregate.txt")).read()
+    rows = {}
+    for line in agg.splitlines():
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) == 5 and cells[0].startswith("s-"):
+            rows[cells[0]] = (cells[2], cells[3], cells[4])
+    check("window: an answer in two dialog calls counts each answer message", rows.get(P20),
+          ("a-structured", "2", "raise-risk 2"))
+    meta = json.load(open(os.path.join(data, "meta.json")))
+    check("extract: null question, no call ID, and bad arguments are counted, not a crash",
+          [meta.get(k) for k in ("questions-malformed", "ask-calls-no-id", "ask-calls-dup", "ask-calls-bad-arguments")],
+          [1, 2, None, 2])
+    pairs = {s["pid"]: s for s in jsonl(os.path.join(data, "pairs_struct.jsonl"))}
+    check("extract: pairs of the valid questions only", sorted(pairs),
+          ["e1#0", "e2#0", "e3#0", "e4#0", "g1#0", "g2#0", "j1#0", "n1#1", "o1#0", "o2#0"])
+    check("extract: arguments as a JSON string are decoded",
+          (pairs["j1#0"]["markers"], pairs["j1#0"]["options"],
+           P22 in {m for o in jsonl(os.path.join(data, "openings.jsonl")) for m in o["markers"]}),
+          ([P22], ["t"], True))
+    check("extract: the question after a null question keeps its index and answer",
+          (pairs["n1#1"]["markers"], pairs["n1#1"]["options"], pairs["n1#1"]["outcome"]),
+          ([P21], ["e", "", "7"], "agree"))
+    check("extract: an empty or malformed answer is no answer",
+          [(pairs[k]["status"], pairs[k]["outcome"], pairs[k]["selected"], pairs[k]["custom"])
+           for k in ("e1#0", "e2#0", "e3#0", "e4#0", "o1#0", "o2#0")],
+          [("no-answer", "no-decision", [], None)] * 5 + [("no-result", "no-decision", [], None)])
+    check("extract: meta.json records the label guide version", meta.get("label_guide"), "v1")
+    check("aggregate: the label guide of the run in the head and the comparison",
+          ("- label guide of the run: v1" in agg, "- label guide v1 (of the run and of guide-full.md);" in agg),
+          (True, True))
+
+    def reaggregate(name, change):
+        copy = os.path.join(root, name)
+        shutil.copytree(rundir, copy)
+        path = os.path.join(copy, "data", "meta.json")
+        m = json.load(open(path))
+        change(m)
+        json.dump(m, open(path, "w"))
+        run([os.path.join(SCRIPTS, "aggregate.py"), copy])
+        return open(os.path.join(copy, "aggregate.txt")).read()
+
+    text = reaggregate("input-v2", lambda m: m.update(label_guide="v2"))
+    check("re-aggregation: a run of guide v2 gives no comparison with guide v1",
+          ("- label guide v2 of the run (data/meta.json) is not the label guide v1 of guide-full.md: "
+           "no direct comparison" in text, "### " in text), (True, False))
+    text = reaggregate("input-none", lambda m: m.pop("label_guide"))
+    check("re-aggregation: a run with no recorded guide version gives no comparison",
+          ("- the run has no recorded label guide version (data/meta.json): no direct comparison" in text,
+           "- label guide of the run: not recorded" in text, "### " in text), (True, True, False))
+    scripts = os.path.join(root, "input-no-version", "scripts")
+    shutil.copytree(SCRIPTS, scripts)
+    guide = os.path.join(scripts, "guide-full.md")
+    open(guide, "w").write(open(guide).read().replace("Version: v1.", "Guide v1.", 1))
+    p = subprocess.run(PY + [os.path.join(scripts, "extract.py"), "--start", "2027-01-04", "--end", "2027-01-06",
+                             "--projects", os.path.join(root, "input-projects.tsv"), os.path.join(root, "input-sessions"),
+                             os.path.join(root, "input-no-version", "data")], capture_output=True, text=True)
+    check("extract: a guide with no version line fails, and writes nothing",
+          (p.returncode != 0, "want exactly one line 'Version: v<number>[.<number>...]'" in p.stderr,
+           os.path.exists(os.path.join(root, "input-no-version", "data"))), (True, True, False))
+    rules = label_rule_cases(root)
+    check("check_labels: the rules of each item kind",
+          sorted(name for name, (got, want) in rules.items() if got != want), [])
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
         sessions, tags = build(root)
@@ -621,6 +815,8 @@ def main():
             "parent not found": "1", "forks with shared entry ids": "2", "shared entries": "6",
             "shared entries, same time": "4", "shared entries, other time": "1",
             "shared entries, time missing": "1", "shared entries, time before fork start": "4"})
+        # ---- Answers in more calls, guide version, malformed input ----
+        dialog_and_input_checks(root)
         check("no __pycache__ in the skill folder",
               [d for d, _, _ in os.walk(os.path.dirname(SCRIPTS)) if d.endswith("__pycache__")], [])
 

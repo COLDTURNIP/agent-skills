@@ -28,7 +28,10 @@ The script writes these files to a new data folder:
   pairs_struct.jsonl one record for each question of ask/ask_user_question
   grill_rounds.jsonl one record for each question of a grilling round
   openings.jsonl     one record for each agent message with a packet marker
-  meta.json          run facts (period, counts by layout and project)
+  meta.json          run facts (period, counts by layout and project, and
+                     "label_guide": the version of guide-full.md that the
+                     classifiers of this run use)
+The script stops when guide-full.md has no valid "Version:" line.
 The "markers" field holds the packet marker IDs
 ("<project>-<YYYYMMDD>-<hex>", with "#Qn" for a grilling question). The
 script finds them in the full text before it cuts the text, and only in
@@ -40,10 +43,20 @@ tool result content, no thinking, and no attachments. It sends the copied
 message text, question text, option labels, and custom answers through
 redact(). It does not redact the recommended and the selected option
 labels and the marker IDs.
+
+Malformed input does not stop the script. It decodes tool call arguments
+that are a JSON string. These structured question calls and questions give
+no pair, and the script counts them in meta.json:
+  ask-calls-no-id          a call with no call ID
+  ask-calls-bad-arguments  a call with no question list in its arguments
+  questions-malformed      a question that is not an object
+An answer that is not an object, or an empty answer, is no answer: the
+item is not a decided item.
 """
 import argparse, collections, datetime, json, os, re, sys
 
 DEFAULT_PROJECTS = "~/.local/share/agent-decisions/metrics/projects.tsv"
+GUIDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guide-full.md")
 DEFAULT_TAG = "personal"
 METRIC_TAGS = {"longhorn", DEFAULT_TAG}  # the metric tags of the first run
 MARKER_RE = re.compile(r"\[packet:([A-Za-z0-9]+-[0-9]{8}-[0-9A-Fa-f]{4})(#Q[0-9]+)?\]")
@@ -98,6 +111,18 @@ def bound(s):
     sys.exit(f"bad time {s!r}: use YYYY-MM-DD or a UTC time such as 2026-12-22T08:00:00Z")
 
 
+def guide_version():
+    """Return the version of the label guide (for example "v1").
+
+    Return None when the guide has no "Version:" line, more than one, or a
+    version that is not "v<number>[.<number>...]".
+    """
+    with open(GUIDE) as fh:
+        lines = [l for l in fh.read().splitlines() if l.startswith("Version:")]
+    m = re.match(r"Version: (v\d+(?:\.\d+)*)\.?(?:\s|$)", lines[0]) if len(lines) == 1 else None
+    return m.group(1) if m else None
+
+
 def in_period(ts, start, end):
     return bool(ts) and start < norm_ts(ts) <= end
 
@@ -143,14 +168,52 @@ def markers_in(*texts):
                               for t in texts for m in MARKER_RE.finditer(t or ""))
 
 
+def as_list(x):
+    """Return x when it is a list. Return an empty list for a malformed value."""
+    return x if isinstance(x, list) else []
+
+
+def str_or_empty(x):
+    """Return x when it is a string. Return "" for a missing or malformed value."""
+    return x if isinstance(x, str) else ""
+
+
+def answer_text(x):
+    """Return a typed answer that is not empty, or None."""
+    return x if isinstance(x, str) and x.strip() else None
+
+
+def call_arguments(call):
+    """Return the arguments of a tool call as an object, or None when they are malformed.
+
+    Some harnesses store the arguments as a JSON string. The script decodes it.
+    """
+    args = call.get("arguments")
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    return args if isinstance(args, dict) else None
+
+
+def questions_of(call):
+    """Return the question list of a structured question call, or None when it has none.
+
+    Items of the list can be malformed.
+    """
+    qs = (call_arguments(call) or {}).get("questions")
+    return qs if isinstance(qs, list) else None
+
+
 def agent_markers(message):
     """Return the marker IDs in the full text and question text of an agent message."""
     texts = [texts_of(message.get("content"))]
     for b in blocks(message):
         if b.get("type") == "toolCall" and b.get("name") in ("ask", "ask_user_question"):
-            for q in (b.get("arguments") or {}).get("questions") or []:
+            for q in questions_of(b) or []:
                 if isinstance(q, dict):
-                    texts.append(q.get("question") or "")
+                    texts.append(str_or_empty(q.get("question")))
     return markers_in(*texts)
 
 
@@ -181,7 +244,7 @@ REC_SUFFIX = re.compile(r"\s*\((?i:recommended)\)\s*$")
 
 
 def clean_label(s):
-    return REC_SUFFIX.sub("", (s or "").strip())
+    return REC_SUFFIX.sub("", str_or_empty(s).strip())
 
 
 def clean_user(text):
@@ -278,6 +341,9 @@ def main():
         sys.exit(f"{outdir} has an extract already: use a new run folder")
     period = f"{show_bound(START)}..{show_bound(END)}"
     tag_rows = load_projects(a.projects)
+    guide = guide_version()
+    if guide is None:
+        sys.exit(f"{GUIDE}: want exactly one line 'Version: v<number>[.<number>...]', the label guide version")
     os.makedirs(outdir, exist_ok=True)
     files = []
     for folder in sorted(os.listdir(src)):
@@ -334,19 +400,30 @@ def main():
             for b in blocks(m):
                 if not (b.get("type") == "toolCall" and b.get("name") in ("ask", "ask_user_question")):
                     continue
-                if b.get("id") in seen_calls:
+                ts = e.get("timestamp") or ""
+                cid = b.get("id")
+                if not isinstance(cid, str) or not cid:
+                    # No call ID: the answer and the copies of a fork are
+                    # not known. Count the call (a fork counts it again).
+                    # Its question markers still open a packet, which then
+                    # has no structured answer.
+                    if in_period(ts, START, END):
+                        meta["ask-calls-no-id"] += 1
+                    continue
+                if cid in seen_calls:
                     meta["ask-calls-dup"] += 1
                     continue
-                seen_calls.add(b.get("id"))
-                ts = e.get("timestamp") or ""
+                seen_calls.add(cid)
                 if not in_period(ts, START, END):
                     continue
                 meta["ask-calls " + harness] += 1
-                res = results.get(b.get("id"))
+                if questions_of(b) is None:
+                    meta["ask-calls-bad-arguments"] += 1
+                res = results.get(cid)
                 if res and not in_period(res[0].get("timestamp"), START, END):
                     res = None  # the answer is not in the period
                     meta["results-outside-period"] += 1
-                pairs.extend(struct_pairs(b, res, base, ts, harness))
+                pairs.extend(struct_pairs(b, res, base, ts, harness, meta))
 
         # Packet openings: each agent message in the period with a marker,
         # for each session (a fork has its own openings).
@@ -450,6 +527,7 @@ def main():
     meta["struct-questions"] = len(pairs)
     meta["grill-questions"] = len(grills)
     meta["packet-openings"] = len(openings)
+    meta["label_guide"] = guide
     with open(os.path.join(outdir, "meta.json"), "w") as f:
         json.dump(dict(sorted(meta.items())), f, indent=1)
     print(json.dumps(dict(sorted(meta.items())), indent=1))
@@ -468,9 +546,14 @@ def outcome_of(rec_set, sel_set, multi):
     return "agree" if sel_set & rec_set else "override"
 
 
-def struct_pairs(call, res, base, ts, harness):
-    args = call.get("arguments") or {}
-    qs = args.get("questions") or []
+def struct_pairs(call, res, base, ts, harness, meta):
+    """Return one pair for each question of a call.
+
+    The script skips a question that is not an object, and counts it in
+    meta["questions-malformed"]. An answer that is not an object, or an
+    empty answer, is no answer.
+    """
+    qs = questions_of(call) or []
     out = []
     rm = res[1] if res else None
     details = (rm or {}).get("details") if rm else None
@@ -485,9 +568,13 @@ def struct_pairs(call, res, base, ts, harness):
         pass
     err_text = texts_of((rm or {}).get("content"))[:200] if rm else ""
     for qi, q in enumerate(qs):
-        labels = [clean_label(o.get("label") if isinstance(o, dict) else str(o)) for o in q.get("options") or []]
-        raw_labels = [(o.get("label") if isinstance(o, dict) else str(o)) or "" for o in q.get("options") or []]
+        if not isinstance(q, dict):
+            meta["questions-malformed"] += 1
+            continue
+        raw_labels = [str_or_empty(o.get("label")) if isinstance(o, dict) else str(o) for o in as_list(q.get("options"))]
+        labels = [clean_label(l) for l in raw_labels]
         multi = bool(q.get("multiSelect") or q.get("multi"))
+        question = str_or_empty(q.get("question"))
         if harness == "old":
             r = q.get("recommended")
             rec_set = {labels[r]} if isinstance(r, int) and 0 <= r < len(labels) else set()
@@ -502,28 +589,32 @@ def struct_pairs(call, res, base, ts, harness):
             if details.get("__synthetic"):
                 status = "cancelled"
             else:
-                items = details.get("results") or ([details] if "question" in details else [])
+                items = as_list(details.get("results")) or ([details] if "question" in details else [])
                 it = items[qi] if qi < len(items) else None
-                if it is None:
+                if not isinstance(it, dict):
                     status = "no-result"
                 else:
-                    sel = {clean_label(s) for s in it.get("selectedOptions") or []}
-                    custom = it.get("customInput") or None
+                    sel = {clean_label(s) for s in as_list(it.get("selectedOptions"))}
+                    custom = answer_text(it.get("customInput"))
         else:
             if details.get("cancelled"):
                 status = "cancelled"
             else:
-                ans = [a for a in details.get("answers") or [] if a.get("questionIndex") == qi]
+                ans = [a for a in as_list(details.get("answers"))
+                       if isinstance(a, dict) and a.get("questionIndex") == qi]
                 if not ans:
                     status = "no-answer"
                 else:
                     a = ans[0]
                     if a.get("kind") == "custom":
-                        custom = a.get("answer")
+                        custom = answer_text(a.get("answer"))
                     elif a.get("kind") == "multi":
-                        sel = {clean_label(s) for s in a.get("selected") or []}
+                        sel = {clean_label(s) for s in as_list(a.get("selected"))}
                     else:
                         sel = {clean_label(a.get("answer"))}
+        sel.discard("")
+        if status == "answered" and not sel and not custom:
+            status = "no-answer"  # an empty answer
         if status in ("cancelled", "no-answer", "no-result"):
             outcome = "no-decision" if rec_set else "no-recommendation"
         elif status == "tool-error":
@@ -534,14 +625,16 @@ def struct_pairs(call, res, base, ts, harness):
             outcome = outcome_of(rec_set, sel, multi)
             if custom and outcome != "no-recommendation":
                 outcome = "needs-classification"
+        header = q.get("header")
         out.append(dict(base, pid=f"{call.get('id')}#{qi}", ts=ts, latency=latency,
                         answer_ts=res_ts,
-                        header=redact(q.get("header")), question=redact(headtail(q.get("question") or "", 500, 200)),
+                        header=redact(header) if isinstance(header, str) else None,
+                        question=redact(headtail(question, 500, 200)),
                         options=[redact(l[:150]) for l in labels], multi=multi,
                         recommended=sorted(rec_set), selected=sorted(sel),
                         custom=redact(headtail(custom, 1200, 300)) if custom else None,
                         status=status, outcome=outcome,
-                        markers=markers_in(q.get("question") or "")))
+                        markers=markers_in(question)))
     return out
 
 

@@ -16,8 +16,10 @@ Reusable agent skills for coding agents. Installable skills live in
 - [`decision-packet`](./skills/decision-packet/SKILL.md): prepare each
   design, scope, or fix-or-not question to the user as a decision packet. A
   packet has a fixed form, simple options, and a recommendation. The agent
-  records each decision as a precedent in a personal decision memory, and
-  reads the memory before the next packet.
+  records each decision as a precedent in a decision memory. A judgment
+  that is true only in one project goes to the project memory, when the
+  project has an adapter file. Other judgments go to the personal memory.
+  The agent reads the memories before the next packet.
 - [`hunk-open`](./skills/hunk-open/SKILL.md): open a [Hunk](https://hunk.dev)
   diff review for the user in a new Herdr app, Herdr, or tmux tab, annotate
   it with an explanation of each change, and read the user's review notes
@@ -75,10 +77,11 @@ The pi setup has no version control. When you configure a new machine for
 
 2. Make sure that pi has the `ask_user_question` tool. The
    `npm:@juicesharp/rpiv-ask-user-question` package gives it.
-3. Create the decision memory, a local jj repository with no remote. The
-   command stops at the first error. If the memory folder exists, the
-   command stops and changes nothing: keep that folder, because it can hold
-   your memory.
+3. Create the personal decision memory, a local jj repository with no
+   remote. A project memory is a part of the project setup, not of this
+   step. The command stops at the first error. If the memory folder exists,
+   the command stops and changes nothing: keep that folder, because it can
+   hold your memory.
 
    If the command stops at a later step, the folder that it made is
    incomplete. Examine that folder. Remove it by hand. Then run the command

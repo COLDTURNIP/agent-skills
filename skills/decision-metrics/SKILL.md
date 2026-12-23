@@ -53,8 +53,9 @@ The user starts each run. This skill gives no reminder and no schedule.
   `no-decision` answer, the window continues to the next answer.
 - **Follow-ups per packet**: the follow-up messages in the packet windows,
   divided by the packets with a decision. The second label of the
-  decision answer also counts. The script counts the packets with no
-  answer separately.
+  decision answer also counts. When the answer of one packet has more than
+  one dialog call, each call with a follow-up label is one follow-up
+  message. The script counts the packets with no answer separately.
 - **Window decision**: an (a) call with an item that is not a tool error,
   or a (b) grilling reply. The baseline run used these decisions for the
   follow-ups for each decision.
@@ -93,9 +94,12 @@ The user starts each run. This skill gives no reminder and no schedule.
   the changed guide a new version number in its `Version:` line. Change
   the lists of `check_labels.py`, `aggregate.py`, and this skill with the
   guide.
-- Do not compare the results of two guide versions directly.
-  `aggregate.py` gives no comparison when the version of `guide-full.md`
-  is not the version of the baseline.
+- Do not compare the results of two guide versions directly. The extract
+  records the guide version of the run in `data/meta.json`
+  (`label_guide`). `aggregate.py` gives no comparison in these cases:
+  - the version of `guide-full.md` is not the version of the baseline;
+  - the version of `guide-full.md` is not the recorded version of the run;
+  - the run has no recorded version.
 - The classifier sets the decision class from the guide. The "Decision
   type" of a packet does not replace the class.
 
@@ -145,7 +149,9 @@ Set `S` to the `scripts/` folder of this skill. Set `M` to
      only when the user agrees.
 3. Extract: `python3 -I -B $S/extract.py --start <START> --end <END>
    ~/.pi/agent/sessions $RUN/data`. The script stops when the folder has an
-   extract already.
+   extract already. It records the version of `$S/guide-full.md` in
+   `$RUN/data/meta.json`. Do not change the guide before the aggregation
+   of the run.
 4. Make the batches: `python3 -I -B $S/make_batches.py $RUN/data 110000
    110000`. The two numbers are the characters for each batch. Then do the
    token check: `python3 -I -B $S/token_check.py $RUN/data`. When the
@@ -160,19 +166,25 @@ Set `S` to the `scripts/` folder of this skill. Set `M` to
    $RUN/data/batches/<B>.jsonl $RUN/labels/<B>.tsv`.
 7. Redact again: run `python3 -I -B $S/redact_files.py` on every `.jsonl`
    file under `$RUN/data`. Then do the token check on the data and the
-   labels: `python3 -I -B $S/token_check.py $RUN/data $RUN/labels`.
-   Continue only when the exit status is 0 and the last line is `TOTAL 0`.
+   labels. The check script gives `TOTAL 0` also for a folder that does
+   not exist. Thus run it only after a check of the two folders:
+   `test -d $RUN/data && test -d $RUN/labels && python3 -I -B
+   $S/token_check.py $RUN/data $RUN/labels`. Continue only when the exit
+   status is 0 and the last line is `TOTAL 0`.
 8. Aggregate: `python3 -I -B $S/aggregate.py $RUN --runs $M/runs.md`. The
    script stops when an item has no label.
 9. Report to the user. Give the `runs.md` line and the "Packet windows"
-   part of `$RUN/aggregate.txt`. When the comparison part says that the
-   label guide versions are different, give that line and no comparison.
-   Else give the "Comparison with the baseline" part as the script wrote
+   part of `$RUN/aggregate.txt`. When the comparison part says "no direct
+   comparison" (the label guide versions are different, or the run has no
+   recorded version), give that line and no comparison. Else give the
+   "Comparison with the baseline" part as the script wrote
    it. Then name the classes with the mark "not sufficient".
 
-To aggregate the same run again, do steps 6 to 9 again in its folder. A
-new extract of the same period needs an empty run folder and the same
-START and END. Ask the user to move or delete the old folder first.
+To aggregate the same run again, do steps 6 to 9 again in its folder. The
+script gives the comparison only when the guide version that the run
+recorded, the version of `guide-full.md`, and the baseline version are the
+same. A new extract of the same period needs an empty run folder and the
+same START and END. Ask the user to move or delete the old folder first.
 
 ## Output
 

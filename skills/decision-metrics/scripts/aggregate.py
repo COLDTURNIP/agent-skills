@@ -11,8 +11,11 @@ to paraphrase). With --runs, the script writes the line of this run to
 
 The last part of aggregate.txt compares the run with baseline.json (the
 counts of the baseline run, next to this script). The comparison is side
-by side, with no verdict. When the version of guide-full.md is not the
-label guide version of the baseline, the script gives no comparison.
+by side, with no verdict. The script gives the comparison only when three
+versions are the same. These are the version of guide-full.md, the label
+guide version of the baseline, and the version that the extract recorded
+("label_guide" in data/meta.json). Thus a new aggregation of an old run
+does not compare labels of another guide version.
 
 The script reads only the label files of the batches in data/batches/.
 It stops when a label row does not have 6 fields, when an ID occurs in two
@@ -25,9 +28,11 @@ marker.
 
 A follow-up is a human message in the window with a follow-up label. The
 main label or the second label can be the follow-up label. The second
-label of the decision answer also counts. One marker ID (without "#Qn")
-is one unit. The script counts the packets with no decision answer in
-the period separately.
+label of the decision answer also counts. The answer of one marker can
+have more than one dialog call, for example one call for each "#Qn"
+question. Then each call with a follow-up label is one follow-up message.
+One marker ID (without "#Qn") is one unit. The script counts the packets
+with no decision answer in the period separately.
 
 The decision answer of a packet has one of these sources:
   a-structured  the answer to the structured questions with the marker
@@ -41,12 +46,12 @@ The follow-up % uses the rule of the first corpus run: a grilling reply
 counts as a decision answer with no second label. Thus the value stays
 comparable with the baseline.
 """
-import argparse, collections, json, math, os, random, re, sys
+import argparse, collections, json, math, os, random, sys
 
 sys.dont_write_bytecode = True  # keep the skill folder free of __pycache__
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from extract import norm_ts  # noqa: E402
+from extract import guide_version, norm_ts  # noqa: E402
 
 FOLLOW = ["explain-background", "verify-existence", "request-experiment", "simplify-or-cut-scope",
           "correct-a-fact", "process-correction", "ask-recommendation", "propose-alternative",
@@ -57,7 +62,6 @@ OUT = list(COUNTED) + ["no-decision", "no-recommendation"]
 DECIDED = set(COUNTED) | {"no-recommendation"}
 SUFFICIENT = 30
 BASELINE = os.path.join(HERE, "baseline.json")
-GUIDE = os.path.join(HERE, "guide-full.md")
 Pair = collections.namedtuple("Pair", "source cls outcome harness project marked")
 
 
@@ -176,7 +180,8 @@ def answer_events(run):
     """Return the answer events, the follow-up events of dialogs, and the ambiguous count.
 
     The answer events are {marker: [(time, session, source, reference IDs,
-    follow-up labels)]}. The dialog follow-up events are {session: [(time,
+    follow-up label sets)]}, with one label set for each answer message
+    that has a follow-up label. The dialog follow-up events are {session: [(time,
     call ID, follow-up labels)]}: the second labels of structured answers.
     The ambiguous count is the number of free-text answers after more than
     one marker.
@@ -188,15 +193,16 @@ def answer_events(run):
         if rid in run.rounds or not run.free_decided(rid) or not r.get("markers"):
             continue
         ambiguous += len(bases(r["markers"])) > 1
+        fu = run.record_follow_ups(rid)
         events[base_id(r["markers"][-1])].append(
-            (norm_ts(r["ts"]), r["sid"], "c-free-text", {rid}, run.record_follow_ups(rid) or set()))
+            (norm_ts(r["ts"]), r["sid"], "c-free-text", {rid}, [fu] if fu else []))
     for rid, gids in run.rounds.items():
         r = run.recs[rid]
         for m in bases(x for g in gids for x in run.grill[g].get("markers") or []):
             own = [g for g in gids if m in bases(run.grill[g].get("markers"))]
             if any(run.grill_decided(g) for g in own):
-                events[m].append((norm_ts(r["ts"]), r["sid"], "b-grilling", {rid},
-                                  run.record_follow_ups(rid) or set()))
+                fu = run.record_follow_ups(rid)
+                events[m].append((norm_ts(r["ts"]), r["sid"], "b-grilling", {rid}, [fu] if fu else []))
     decided_calls = collections.defaultdict(list)  # (marker, session) -> [(time, call, labels, suffixes)]
     for call, pids in run.calls.items():
         first = run.struct[pids[0]]
@@ -219,8 +225,10 @@ def answer_events(run):
                 break
             part.append(c)
             covered |= c[3]
+        # Each call of the answer is one answer message: its labels count
+        # as one follow-up message.
         events[m].append((part[-1][0], sid, "a-structured", {c[1] for c in part},
-                          set().union(*(c[2] for c in part))))
+                          [c[2] for c in part if c[2]]))
     return events, dialog_fu, ambiguous
 
 
@@ -253,8 +261,7 @@ def packet_windows(run):
             if fu:
                 msgs.append(fu)
         msgs += [fu for ts, call, fu in dialog_fu.get(sid, []) if call not in refs and start <= ts <= ats]
-        if ans_fu:
-            msgs.append(ans_fu)
+        msgs += ans_fu
         packet_labels = collections.Counter(l for s in msgs for l in s)
         by_label.update(packet_labels)
         rows.append([m, sid, source, len(msgs),
@@ -292,17 +299,6 @@ def build_pairs(run):
             r = run.recs[rid]
             pairs.append(Pair("c-free-text", f[4], f[3], r["harness"], r["project"], bool(r.get("markers"))))
     return pairs
-
-
-def guide_version():
-    """Return the version of the label guide (for example "v1").
-
-    Return None when guide-full.md has no "Version:" line, more than one,
-    or a version that is not "v<number>[.<number>...]".
-    """
-    lines = [l for l in open(GUIDE).read().splitlines() if l.startswith("Version:")]
-    m = re.match(r"Version: (v\d+(?:\.\d+)*)\.?(?:\s|$)", lines[0]) if len(lines) == 1 else None
-    return m.group(1) if m else None
 
 
 # One (a) or (b) decision of the baseline time window.
@@ -408,7 +404,15 @@ def comparison(run, human, pairs, base):
         P(f"- label guide {version} of guide-full.md is not the label guide {base['label_guide']} "
           "of the baseline: no direct comparison")
         return out
-    P(f"- label guide {version}; baseline: {base['source']}")
+    recorded = run.meta.get("label_guide") or None
+    if recorded is None:
+        P("- the run has no recorded label guide version (data/meta.json): no direct comparison")
+        return out
+    if recorded != version:
+        P(f"- label guide {recorded} of the run (data/meta.json) is not the label guide {version} "
+          "of guide-full.md: no direct comparison")
+        return out
+    P(f"- label guide {version} (of the run and of guide-full.md); baseline: {base['source']}")
     P("- side by side, with no verdict. 95% CI: Wilson interval. A dash: no data.")
     for note in base.get("notes", []):
         P(f"- baseline note: {note}")
@@ -526,6 +530,7 @@ def main():
     P("# Session corpus aggregate")
     P("")
     P(f"- period: {meta.get('period')} (after {meta.get('start')}, up to {meta.get('end')})")
+    P(f"- label guide of the run: {meta.get('label_guide') or 'not recorded'}")
     P(f"- records in extract: {meta.get('records')}; after the removal of repeated texts: {len(run.recs)}; "
       f"agent-sender: {agent_sent}; human messages: {len(human)}")
     P(f"- follow-up % (main or second label; a grilling reply counts with no second label): {fu_pct}")
