@@ -3,8 +3,9 @@ name: decision-packet
 description: >
   Prepare each decision question to the user as a decision packet. Use
   before you ask the user for a design, scope, or fix-or-not decision, also
-  in a grilling round. Also use when the user answers a packet, and when the
-  user tells you to add or change a decision rule.
+  in a grilling round and in background work. Also use when the user answers
+  a packet, asks for the inbox of packets, or takes an item of the inbox, and
+  when the user tells you to add or change a decision rule.
 ---
 
 # Decision packet
@@ -51,6 +52,14 @@ packet.
   more evidence for one item. It is not a packet.
 - **S1 notice**: a file with a one-line notice about a possible S1 problem,
   while you get the evidence. It asks for no decision.
+- **Background packet**: a packet in a file, for a question that the user
+  cannot answer in this session, see "Background packet and stop-work".
+- **Work item**: the task, ticket, or issue that the decision is for.
+- **Status file**: the file that holds the status of a work item, for
+  example a ticket file with a `Status:` line. The adapter tells which file
+  it is.
+- **Inbox**: the list of the background packets and S1 notices that wait,
+  which a scan script makes each time, see "Inbox".
 - **Decision memory** (memory): a store of rules and precedents, see
   "Decision memory". The personal memory applies to all projects. A project
   with an adapter also has a project memory.
@@ -84,7 +93,9 @@ Other questions (a fact, a file name, a permission) do not need a packet.
    packet waits. Then use step 4 again, unless the procedure stopped
    ("Verification procedure", step 6).
 5. Choose the form ("Form selection").
-6. Write the packet and ask the user ("Live session").
+6. Write the packet and ask the user ("Live session"). When the user cannot
+   answer in this session, write a background packet ("Background packet
+   and stop-work").
 7. Update the `cited` count of each precedent that the packet cites
    ("Citations").
 8. When the user decides, write the memory ("Memory write"). This applies
@@ -114,11 +125,13 @@ the adapter are relative to the directory of that `AGENTS.md`.
   - the project test of a judgment ("Memory write").
 - If one of these items is missing, stop and tell the user its name.
 - The adapter can also give the form of the evidence link ("Memory write"),
-  the roadmap file ("Roadmap overlap"), the packet path of a work item, and
-  the evidence items: a project label for each severity tier and each
-  likelihood, the E3 environment, the pre-approved and the not pre-approved
-  evidence actions, the time budget, cost numbers, the experiment child,
-  and the report gate ("Evidence gate", "Verification procedure").
+  the roadmap file ("Roadmap overlap"), the packet path and the status file
+  of a work item ("Background packet and stop-work"), the inbox scan paths
+  ("Inbox"), and the evidence items: a project label for each severity tier
+  and each likelihood, the E3 environment, the pre-approved and the not
+  pre-approved evidence actions, the time budget, cost numbers, the
+  experiment child, and the report gate ("Evidence gate", "Verification
+  procedure").
 
 ## Packet marker
 
@@ -160,8 +173,8 @@ the adapter are relative to the directory of that `AGENTS.md`.
   and tell the user.
 - Two packets can get the same ID. If the new packet ID is in an earlier
   marker of this session, in a `- packet:` line of a memory, in a
-  `cited (<marker ID>)` commit of a memory, or in the name of an S1 notice
-  file ("Evidence gate"), make a new ID.
+  `cited (<marker ID>)` commit of a memory, or in the name of a file in the
+  inbox scan paths or the personal inbox ("Inbox"), make a new ID.
 - The marker goes at the end of the title line of the packet. It also starts
   the `question` text of the `ask_user_question` call.
 - Write the marker as plain text, in each language the same. A renderer can
@@ -299,10 +312,8 @@ available method or environment can give.
 - When the tier is S1 and the evidence is below E3, write an S1 notice
   before you get more evidence or send an evidence cost request. Write no
   notice for S2, S3, or S4.
-- Path: the packet path of the adapter for the work item. With no adapter,
-  no packet path, or no folder of the work item:
-  `~/.local/share/agent-decisions/inbox/<project tag>/`. Create the folder
-  when it is missing.
+- Path: the folder of the packet file ("Background packet and stop-work",
+  step 2).
 - File name: `<packet ID>.md`. In a grilling round, `<packet ID>-Q<n>.md`,
   so that each question has its own notice.
 - A notice does not change the status of the work item.
@@ -326,7 +337,9 @@ available method or environment can give.
   to an evidence cost request, and when the user defers the item.
 - Remove the notice file when you send the packet of the item, when the
   tier changes from S1, or when the evidence shows that the problem does
-  not exist. In the last case, tell the user.
+  not exist. In the last case, tell the user. A background packet of the
+  item has the same file name ("Background packet and stop-work", step 2):
+  its packet file replaces the notice file.
 
 ### Below the minimum
 
@@ -398,8 +411,8 @@ The gate block has these lines:
 - Evidence: the highest level reached; how you reached it (the path of the
   test, the report, or the bundle); what is not verified.
 - Likelihood: the value, and its project label when one applies. For a
-  race, also the
-  estimated probability, or "unknown" and the input that is missing.
+  race, also the estimated probability, or "unknown" and the input that is
+  missing.
 - Impact scope.
 - Minimum: "met", or the "below minimum" mark with its reason.
 
@@ -507,6 +520,146 @@ These rules apply also when another skill runs the round.
 If `ask_user_question` is not available, stop before the packet. Tell the
 user that the tool is missing, and refer to the setup steps in the README
 of the skill repository.
+
+## Background packet and stop-work
+
+Write a background packet when the user cannot answer in this session:
+
+- You run as a child agent or in the background.
+- The user tells you to put the question in the inbox.
+- The user says that the item needs a team discussion ("Team discussion").
+
+1. Prepare the packet as "When to use" steps 1 to 5 say. When "Below the
+   minimum" tells you to send an evidence cost request, write no packet.
+   Give the request ("Evidence cost request", step 1) in your last message.
+   Report `needs approval (<marker ID>): <the evidence to get>` as step 6
+   says, with no packet marker, and stop the evidence work for the item.
+2. Folder of the packet file: the packet path of the adapter for the work
+   item. With no adapter, no packet path, or no folder of the work item:
+   `~/.local/share/agent-decisions/inbox/<project tag>/`. Create the folder
+   when it is missing. File name: `<packet ID>.md`. A question of a
+   grilling round keeps its question marker, and its file name is
+   `<packet ID>-Q<n>.md`. Background work that has more questions writes
+   one background packet for each question, each with its own packet ID.
+3. Write the packet file, in English ("Language"). Put the list lines
+   directly after the title line, because the scan script reads them:
+
+   ```markdown
+   ## Decision: <one-line question> [packet:<marker ID>]
+
+   - Kind: packet
+   - Packet: <marker ID>
+   - Decision type: <decision type>
+   - Severity: <the tier and the reason, or "none">
+   - Created: <YYYY-MM-DD>
+   - Team discussion: none
+   - Status file: <the path of the status file, or "none">
+
+   <the other fields of the selected form, from TL;DR on>
+   ```
+
+4. Status file: when the adapter gives a status file for the work item,
+   change its status lines. Write them in this plain form, with no Markdown
+   emphasis, one after the other:
+
+   ```text
+   Status: needs-decision
+   Packet: <marker ID>
+   Previous status: <the old Status value>
+   ```
+
+   When the status is already `needs-decision` (another packet of the item
+   waits), add one more `Packet:` line after the last one, and keep the
+   `Previous status:` line. With no status file, change no status: the
+   packet file is the only record.
+5. Update the citations ("Citations"). The packet file is the first send of
+   the marker.
+6. Report the packet at once. When your brief gives a report command, send
+   `needs decision [packet:<marker ID>]: <packet file path>` with it. Else,
+   give the same line to the user, in your next message. A child agent then
+   ends.
+7. Stop-work: after steps 3 and 4, do not write for the item until the
+   user decides: no change of code or files, no commit, and no work on one
+   of the options. You can continue read-only work for the item (for
+   example facts for "Likely questions"), and work that does not depend on
+   the item. The answer ("Answer to a background packet") ends the
+   stop-work.
+
+## Inbox
+
+The inbox has no list file. Make the list with the scan script each time
+that the user asks for it, or before you take an inbox item:
+
+```bash
+python3 -I <directory of this skill>/scripts/inbox_scan.py <scan paths>
+```
+
+- Scan paths: the inbox scan paths of the adapter. Run the command from the
+  directory of the `AGENTS.md` that names the adapter, and quote each
+  pattern. With no adapter, give no scan path. The script always scans the
+  personal inbox `~/.local/share/agent-decisions/inbox/`.
+- Each output line has tab-separated fields: group, packet ID, decision
+  type, severity, age in days, question, and path. The groups come in this
+  order: `notice` (S1 notices), `team` (team discussion), `packet` (the
+  other packets), and `problem`. In each group, the oldest item is first.
+- A `problem` line tells about status lines that do not agree with the
+  packet files, for example a `Packet:` line with no packet file, or a
+  decided packet with a status that is not restored. It also tells about a
+  file that cannot be read. Tell the user. For a decided packet, complete
+  the answer ("Answer to a background packet", step 1).
+- Show the list to the user in the reply language, in the same order. The
+  workflow sets no time when the user must look at the inbox.
+
+## Team discussion
+
+- In a background packet, set `- Team discussion: needed (<one-line
+  reason>)` when the decision depends on a direction of the team that the
+  roadmap file does not cover.
+- In a live session, give that reason in the Recommendation of the packet,
+  and ask as usual. When the user says that the item needs a team
+  discussion, write the packet as a background packet, with its marker and
+  this line.
+- The status stays `needs-decision`, and the inbox shows the item in the
+  `team` group. After the discussion, the user answers the packet as
+  "Answer to a background packet" says. A change of the roadmap file needs
+  an explicit instruction of the user ("Roadmap overlap").
+
+## Answer to a background packet
+
+Use these steps when the user takes an item of the inbox, or names the
+packet ID of a background packet.
+
+1. Read the packet file. If it has a `## Decision` section, the user
+   decided before: do not ask again. Do steps 5.2, 6, and 7 if they are not
+   complete, then stop.
+2. Find the adapter and read the memory ("When to use", step 2).
+3. Show the packet again in this session, in the reply language, with its
+   original marker. Use the form of the file, or the full form when the
+   user asks for it. Then ask as "Live session" says. Make no new packet
+   ID. This is not a new citation ("Citations").
+4. When the user does not decide ("Memory write"), change nothing. The item
+   waits in the inbox.
+5. When the user decides:
+   1. Add this section at the end of the packet file. The packet file stays
+      as evidence.
+
+      ```markdown
+      ## Decision
+
+      - Choice: <the option number and label, or the custom answer>
+      - Reason: <the reason of the user, or "no reason given">
+      - Date: <YYYY-MM-DD>
+      ```
+
+   2. Write the memory ("Memory write"). Its step 3 prevents a second
+      precedent when you do this step again.
+6. Restore the status: in the file of the `- Status file:` line of the
+   packet file, remove the `Packet:` line of the marker ID. When no other
+   `Packet:` line stays, set `Status:` to the value of `Previous status:`,
+   and remove the `Previous status:` line. When the `- Status file:` line
+   is "none", there is nothing to restore.
+7. Tell the user that the work item can continue. The stop-work of this
+   packet ends.
 
 ## Language
 
@@ -663,7 +816,8 @@ approval step.
    - Evidence link: when the adapter gives a form and the work item has
      the item that the form names, use that form. Else, when the decision
      log of the work item has the ticket decision that records this
-     decision, link to it. Else, give a project path or an item ID. You can
+     decision, link to it. Else, give a project path (for example the
+     packet file of a background packet) or an item ID. You can
      also link to an architecture decision record. Use a reference, never a
      copy of session text.
    - For each matching precedent from which the user decided differently,
