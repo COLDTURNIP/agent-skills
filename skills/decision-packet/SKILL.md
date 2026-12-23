@@ -35,18 +35,22 @@ packet.
   values of this skill, see "Project adapter".
 - **Decision type**: `fix-or-not` (fix a possible problem or not),
   `design-approach` (how to build it), or `scope` (what to build, or when).
-- **Severity tier**: S1 critical (data loss or corruption, security, a failed
-  or not recoverable upgrade); S2 major (a function fails or is stuck, or the
-  behavior is wrong, with no workaround); S3 moderate (as S2, with a
-  workaround); S4 minor (cosmetic, a log, document wording). Between two
-  tiers, use the higher tier.
-- **Evidence level**: how well the evidence shows that the problem exists.
-  E0 code reading; E1 quantified analysis; E2 reproduced in a unit or
-  integration test; E3 reproduced in an environment near production; E4
-  field data with the link from the symptom to the cause.
+- **Severity tier**: S1 (critical) to S4 (minor), the impact of a possible
+  problem, see "Evidence gate".
+- **Evidence level**: E0 to E4, how well the evidence shows that the problem
+  exists, see "Evidence gate".
 - **Likelihood**: how often the problem occurs: always, often, rare, or
   unknown.
-- **Impact scope**: where the problem occurs: which users, setups, or data.
+- **Impact scope**: where the problem occurs: the versions, setups, and
+  conditions that the problem affects.
+- **Evidence minimum**: the lowest evidence level at which you ask a
+  `fix-or-not` question, for each severity tier.
+- **Evidence gate**: the rules that tell you when you can ask a `fix-or-not`
+  question, see "Evidence gate".
+- **Evidence cost request**: a request to the user to approve the cost of
+  more evidence for one item. It is not a packet.
+- **S1 notice**: a file with a one-line notice about a possible S1 problem,
+  while you get the evidence. It asks for no decision.
 - **Decision memory** (memory): a store of rules and precedents, see
   "Decision memory". The personal memory applies to all projects. A project
   with an adapter also has a project memory.
@@ -73,11 +77,17 @@ Other questions (a fact, a file name, a permission) do not need a packet.
 2. Find the adapter ("Project adapter"), then read the memory ("Memory
    read").
 3. Make the packet ID ("Packet marker").
-4. Choose the form ("Form selection").
-5. Write the packet and ask the user ("Live session").
-6. Update the `cited` count of each precedent that the packet cites
+4. For a `fix-or-not` decision, use the evidence gate ("Evidence gate").
+   Continue with step 5 when the evidence meets the minimum, or when a rule
+   of "Below the minimum" tells you to send the packet. While you get
+   evidence, or while an evidence cost request waits for the answer, the
+   packet waits. Then use step 4 again, unless the procedure stopped
+   ("Verification procedure", step 6).
+5. Choose the form ("Form selection").
+6. Write the packet and ask the user ("Live session").
+7. Update the `cited` count of each precedent that the packet cites
    ("Citations").
-7. When the user decides, write the memory ("Memory write"). This applies
+8. When the user decides, write the memory ("Memory write"). This applies
    also when the answer comes in a later turn.
 
 A rule is an input to the recommendation. A precedent is an input to the
@@ -103,8 +113,12 @@ the adapter are relative to the directory of that `AGENTS.md`.
     the memory repository, and the precedent ID prefix (not `P`);
   - the project test of a judgment ("Memory write").
 - If one of these items is missing, stop and tell the user its name.
-- The adapter can also give the form of the evidence link ("Memory write")
-  and the roadmap file ("Roadmap overlap").
+- The adapter can also give the form of the evidence link ("Memory write"),
+  the roadmap file ("Roadmap overlap"), the packet path of a work item, and
+  the evidence items: a project label for each severity tier and each
+  likelihood, the E3 environment, the pre-approved and the not pre-approved
+  evidence actions, the time budget, cost numbers, the experiment child,
+  and the report gate ("Evidence gate", "Verification procedure").
 
 ## Packet marker
 
@@ -145,8 +159,9 @@ the adapter are relative to the directory of that `AGENTS.md`.
 - If the command gives "no packet ID" for the date or the hex digits, stop
   and tell the user.
 - Two packets can get the same ID. If the new packet ID is in an earlier
-  marker of this session, in a `- packet:` line of a memory, or in a
-  `cited (<marker ID>)` commit of a memory, make a new ID.
+  marker of this session, in a `- packet:` line of a memory, in a
+  `cited (<marker ID>)` commit of a memory, or in the name of an S1 notice
+  file ("Evidence gate"), make a new ID.
 - The marker goes at the end of the title line of the packet. It also starts
   the `question` text of the `ask_user_question` call.
 - Write the marker as plain text, in each language the same. A renderer can
@@ -176,13 +191,8 @@ mandatory field has no content, write "none".
 1. `## Decision: <one-line question> [packet:<marker ID>]`
 2. **TL;DR**: 3 lines: the problem, the evidence, the recommendation.
 3. **Decision type**: see Terms.
-4. **Gate block**: only for `fix-or-not`, else "none". Give these lines:
-   - Severity: the tier and its reason.
-   - Evidence: the highest level reached, how you reached it, and what is
-     not verified.
-   - Likelihood.
-   - Impact scope.
-   - "below minimum", when the evidence is below the minimum of the tier.
+4. **Gate block**: only for `fix-or-not`, else "none". Give the lines of
+   "Gate report" ("Evidence gate").
 5. **Background**: the current behavior, for a reader who does not know the
    code. 10 lines or less, with code citations (`path:line`). When two
    matching precedents conflict, state the conflict here.
@@ -199,7 +209,7 @@ mandatory field has no content, write "none".
    "no rule".
 10. **Reversibility**: how easy it is to undo the decision.
 11. **Matches precedent**: the ID of each matching `active` precedent, from
-    each memory (`P-NNN`, or the project prefix, for example `LH-NNN`), or
+    each memory (`P-NNN`, or the project prefix, for example `APP-NNN`), or
     "none". For each precedent from which the recommendation differs, add
     `differs-from: <ID>` and the factor.
 12. **Likely questions**: see "Likely questions".
@@ -233,6 +243,216 @@ the full form.
   conflict in this field. The short form has no Background.
 - Gate block: only when "Form selection" asks for it. Put it after TL;DR.
 - Memory note: when "Memory read" gives a note, add it as the last line.
+
+## Evidence gate
+
+The gate applies only to a `fix-or-not` decision, also when the user raises
+the risk. It does not apply to a `design-approach` or a `scope` decision.
+Ask the `fix-or-not` question when the evidence meets the minimum of the
+tier, or when a rule of "Below the minimum" tells you to send the packet.
+
+### Severity
+
+| Tier | Impact |
+| --- | --- |
+| S1 critical | Data loss or corruption, a security problem, or a failed upgrade or an upgrade that cannot be recovered. |
+| S2 major | A function fails or is stuck, or the behavior is wrong, with no workaround. |
+| S3 moderate | As S2, with a workaround. |
+| S4 minor | Cosmetic, a log, or document wording. |
+
+- Set the tier and give the reason. Between two tiers, use the higher tier.
+- When the adapter gives a project label for the tier, write the label next
+  to the tier.
+- When the user changes the tier, this is a follow-up question of the same
+  packet, not a decision. Keep the marker, use the new tier, and use the
+  gate again. In the evidence summary of the precedent, write both tiers,
+  for example `severity: S2 (the user); S3 (the agent)`.
+
+### Evidence levels
+
+The levels are in order: E4 is higher than E3, E3 than E2, E2 than E1, and
+E1 than E0. A level measures only that the problem exists. Likelihood and
+impact scope are separate lines of the gate report.
+
+| Level | Evidence |
+| --- | --- |
+| E0 | Code reading. |
+| E1 | Quantified analysis: an estimate of the timing window or the trigger condition. |
+| E2 | Reproduced in a unit test or an integration test. |
+| E3 | Reproduced in an environment near production; fault injection or an added delay is permitted. The adapter names the environment. |
+| E4 | Field data (for example a support bundle or a user report), with the link from the symptom to the cause. |
+
+The next level is the lowest level above the current level that an
+available method or environment can give.
+
+### Minimum
+
+| Tier | Evidence minimum |
+| --- | --- |
+| S1 | E3. |
+| S2 | E2. For a race that a test cannot reproduce reliably: E1 with a likelihood estimate. |
+| S3 | E1, with the likelihood and the workaround. |
+| S4 | E0. The default recommendation is option 0. |
+
+### S1 notice
+
+- When the tier is S1 and the evidence is below E3, write an S1 notice
+  before you get more evidence or send an evidence cost request. Write no
+  notice for S2, S3, or S4.
+- Path: the packet path of the adapter for the work item. With no adapter,
+  no packet path, or no folder of the work item:
+  `~/.local/share/agent-decisions/inbox/<project tag>/`. Create the folder
+  when it is missing.
+- File name: `<packet ID>.md`. In a grilling round, `<packet ID>-Q<n>.md`,
+  so that each question has its own notice.
+- A notice does not change the status of the work item.
+- Content, in English:
+
+  ```markdown
+  # Notice: <the problem, one line>
+
+  - Kind: notice
+  - Packet: <marker ID>
+  - Decision type: fix-or-not
+  - Severity: S1
+  - Created: <YYYY-MM-DD>
+
+  S1 notice: <the problem>; evidence now <level>; in progress: <the evidence that you get>; expected: <time>.
+  ```
+
+- The title line has no marker: the decision starts with the packet.
+- Change the last line when the level, the work in progress, or the
+  expected time changes. This includes when the work waits for the answer
+  to an evidence cost request, and when the user defers the item.
+- Remove the notice file when you send the packet of the item, when the
+  tier changes from S1, or when the evidence shows that the problem does
+  not exist. In the last case, tell the user.
+
+### Below the minimum
+
+Use the first rule that applies:
+
+1. Gate skip: the user said "ask me now" or "no more evidence" for this
+   item. Send the packet now. The skip applies to this item only.
+2. No-change exception: the tier is S3 or S4, and you give the same
+   recommendation for each possible result of more evidence. For example,
+   you recommend option 0 when the problem exists and when it does not,
+   because its only effect is one wrong log line. Send the packet now, and
+   give the reason. This rule does not apply to S1 or S2.
+3. Cost: the next step needs an approval-gated action or resource, the
+   next level is not reachable, or your estimate for the next level is more
+   than the remaining time budget. Send an evidence cost request, and wait
+   for the answer.
+4. Else, get the next level yourself ("Verification procedure"). That
+   procedure tells you when to use the gate again.
+
+- A packet below the minimum has the mark "below minimum" with its reason:
+  `below minimum (gate skip by the user)`,
+  `below minimum (no-change exception: <reason>)`, or
+  `below minimum (not reachable: <reason>)`.
+- Approval-gated: an action or a resource that the adapter lists as not
+  pre-approved, a CI trigger, a shared or paid resource, and each action
+  that an `AGENTS.md` rule or a skill gates on the user. Code reading, a
+  local analysis, and local tests are pre-approved. The adapter can
+  pre-approve more.
+- Not reachable: no available method or environment can give a level above
+  the current level.
+- Time budget: the total agent wall time of the evidence work on one item
+  that needs no approval, for all attempts. The default is 60 minutes; the
+  adapter can give a different value.
+
+### Evidence cost request
+
+An evidence cost request is a permission question, not a packet: it has no
+marker, and its answer gives no precedent.
+
+1. In the text of your message, give the gate report of the item with the
+   line `Minimum: below minimum (evidence cost request)`. Then give the
+   request:
+   - Evidence: the level to get, and the reason for the request: the gated
+     action or resource, the estimate against the remaining time budget, or
+     why the level is not reachable and what the user can give (for
+     example field data or an environment).
+   - Steps.
+   - Pass and fail criteria.
+   - Time limit.
+   - Effect: how each result changes the recommendation of the item.
+2. In the same message, call `ask_user_question` with these options. Put
+   the option that you recommend first, with "(Recommended)":
+   - `Approve`: you get the evidence as the request says. When the level
+     is not reachable, wait until the user gives what the request names.
+   - `Ask me now`: you send the packet now, with the mark
+     `below minimum (not reachable: <reason>)` when the level is not
+     reachable, else `below minimum (gate skip by the user)`.
+   - `Defer`: no evidence work; the item waits.
+3. After `Approve`, use only the approved actions and resources, and stop at
+   the time limit. For more, send a new request.
+
+### Gate report
+
+The gate block has these lines:
+
+- Severity: the tier, its project label when the adapter gives one, and
+  the reason.
+- Workaround: the workaround, or "none".
+- Evidence: the highest level reached; how you reached it (the path of the
+  test, the report, or the bundle); what is not verified.
+- Likelihood: the value, and its project label when one applies. For a
+  race, also the
+  estimated probability, or "unknown" and the input that is missing.
+- Impact scope.
+- Minimum: "met", or the "below minimum" mark with its reason.
+
+When a `fix-or-not` packet with no gate block (a short form) is below the
+minimum, it gives the "below minimum" mark in the evidence line of the
+TL;DR.
+
+## Verification procedure
+
+Use this procedure when "Below the minimum" rule 4 tells you to get the next
+level, or after the user approves an evidence cost request.
+
+1. Design the experiment for the next level before you run it, and write it
+   in your message: the steps, the pass and fail criteria, and the time
+   limit. The time limit is in the remaining time budget, or in the time
+   limit that the user approved.
+2. Run the experiment:
+   - Code reading, an analysis, or a local test: run it yourself, or in one
+     child.
+   - An environment (E3): run it as the adapter says. An experiment that
+     changes a cluster or a shared environment goes to one experiment
+     child. Use one mutator for each cluster or shared environment: while
+     the child runs, only the child changes the environment. With no E3
+     environment from the adapter or the user, E3 is not reachable.
+   - The brief of the child gives the experiment of step 1, the
+     environment, the permitted actions (pre-approved, or approved in the
+     request), the path of the report, and the stop triggers (the time
+     limit, an action that is not permitted).
+3. Get a short report in which each fact has a citation (a file and line,
+   a command and its output, or a log path). Before you use a fact, pass
+   the report gate of the adapter. When the adapter gives no report gate,
+   check the citations of a sample of the facts yourself.
+4. For a race, the report answers two questions:
+   - Can it occur? For a reproduction, try to make the window occur with
+     fault injection or an added delay. Give the result: it occurred, it
+     did not occur, or not attempted.
+   - How often? The size of the natural window, the frequency of the
+     event, and the estimated probability from these two values. When an
+     input is not available, write "unknown" and the missing input.
+5. Use the result:
+   - Analysis: an estimate with its inputs gives E1. This is also true when
+     a reproduction of the same item did not occur. For the S2 race
+     minimum, the estimate of "How often?" is necessary.
+   - Reproduction: reproduced gives the level of the experiment (E2 or E3).
+     Not reproduced, or no result at the time limit, does not change the
+     level.
+   - Field data: the link from the symptom to the cause gives E4.
+   - A new attempt (the same or a different experiment) needs its reason.
+     It must fit in the remaining time budget or the approved time limit.
+6. When the evidence shows that the problem does not exist, tell the user
+   and remove the S1 notice. Send no `fix-or-not` packet, and stop this
+   procedure.
+7. Else, use the gate again.
 
 ## Roadmap overlap
 
@@ -310,7 +530,7 @@ remote, and never push a memory repository.
 | Precedents | `P-NNN.md` | `<prefix>-NNN.md` in the precedent folder of the adapter |
 
 - The prefix of an ID tells its memory: `P` is the personal memory, the
-  prefix of the adapter (for example `LH`) is the project memory.
+  prefix of the adapter (for example `APP`) is the project memory.
 - The evidence is the items that the precedents link to.
 - One writer at a time uses a memory repository. There is no lock.
 - A `supersedes` or `superseded-by` link joins two precedents of the same
