@@ -114,9 +114,11 @@ including END.
   `<START>..<END>` in `~/.local/share/agent-decisions/metrics/runs.md`,
   and give its END as `--start`. A date in `--start` also means the end of
   that day. Thus two runs do not overlap.
-- For the first re-run, `runs.md` does not exist. START is then the
-  install time of `decision-packet`. Ask the user for this time. Give it as
-  a UTC time, for example `--start 2027-01-04T09:30:00Z`.
+- For the first re-run, `runs.md` has no period line. START is then the
+  install time of `decision-packet`: the UTC time of the line
+  `First START: <time>` in `runs.md`. When that line or the file is
+  missing, ask the user for this time. Give it as a UTC time, for example
+  `--start 2027-01-04T09:30:00Z`.
 - For the first re-run, do not give a date in `--start`. A date means the
   end of that day, and the period then does not include the install day.
 - The first period starts at the install of `decision-packet`. Thus the

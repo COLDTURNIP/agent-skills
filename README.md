@@ -69,11 +69,8 @@ The pi setup has no version control. When you configure a new machine for
    ```markdown
    ## Decisions
    - Before you ask me for a design, scope, or fix-or-not decision, prepare it with `skill://decision-packet`.
-   - When you run `skill://retro`, also check the decision work, and only report it: run the inbox scan of `skill://decision-packet` (with the scan paths of the project adapter, if any), and read the newest END in `~/.local/share/agent-decisions/metrics/runs.md` (no file: use the first START). If the inbox has an item, or 14 days or more passed since that END, propose that I start a new session for it. Do not start the work.
+   - When you run `skill://retro`, also check the decision work, and only report it: run the inbox scan of `skill://decision-packet` (with the scan paths of the project adapter, if any), and read the newest END in `~/.local/share/agent-decisions/metrics/runs.md` (no period line: use its `First START` line). If the inbox has an item, or 14 days or more passed since that END, propose that I start a new session for it. Do not start the work.
    ```
-
-   Write the first START of the metric (the install time of
-   `decision-packet`, a UTC time) into the second rule.
 
    The rule covers the preparation of a packet. The skill description,
    which pi always loads, covers the other cases: the answer in a later turn
@@ -115,9 +112,14 @@ The pi setup has no version control. When you configure a new machine for
    [ -e "$f" ] || (set -C; printf 'longhorn\t%s/\n' "<path of the Longhorn workspace>" > "$f")
    ```
 
-   For the first metric run, `decision-metrics` asks for the install time of
-   `decision-packet` in UTC. Record that time when you install
-   `decision-packet`.
+   When you install `decision-packet`, record its install time (UTC) as the
+   first START of the metric. The first metric run and the retro rule read
+   it. The command writes the file only when it does not exist:
+
+   ```bash
+   f=~/.local/share/agent-decisions/metrics/runs.md
+   [ -e "$f" ] || (set -C; printf '# Decision metric runs\n\nFirst START: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f")
+   ```
 
 ## Local development
 
