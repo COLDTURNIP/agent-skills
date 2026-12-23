@@ -7,6 +7,12 @@ Reusable agent skills for coding agents. Installable skills live in
   ASCII-only and free of invisible, BiDi, and control characters (Trojan
   Source), in any project. Checks files, file names, added lines, commit
   messages, and pull request titles.
+- [`decision-metrics`](./skills/decision-metrics/SKILL.md): measure the
+  decision workflow on past pi sessions, when the user starts a run. Scripts
+  extract the messages of one period, and subagents classify them. A script
+  then gives the follow-ups for each decision packet. It also puts the
+  follow-ups for each decision and the agreement by decision class next to
+  the baseline run. No agent reads a raw session file.
 - [`decision-packet`](./skills/decision-packet/SKILL.md): prepare each
   design, scope, or fix-or-not question to the user as a decision packet. A
   packet has a fixed form, simple options, and a recommendation. The agent
@@ -54,7 +60,7 @@ global skill directories.
 ### Personal pi setup
 
 The pi setup has no version control. When you configure a new machine for
-`decision-packet`, do these steps again:
+`decision-packet` and `decision-metrics`, do these steps again:
 
 1. Add the trigger rule to `~/.pi/agent/AGENTS.md`:
 
@@ -75,6 +81,21 @@ The pi setup has no version control. When you configure a new machine for
    printf '# Index\n' > INDEX.md
    jj commit -m "memory: create"
    ```
+
+4. For `decision-metrics`, create the project tag map. Each line has a tag
+   (`longhorn` or `personal`), a TAB, and the start of a working directory
+   path. A session whose working directory has no match gets the tag
+   `personal`. The command writes the file only when it does not exist:
+
+   ```bash
+   mkdir -p ~/.local/share/agent-decisions/metrics
+   f=~/.local/share/agent-decisions/metrics/projects.tsv
+   [ -e "$f" ] || printf 'longhorn\t%s/\n' "<path of the Longhorn workspace>" > "$f"
+   ```
+
+   For the first metric run, `decision-metrics` asks for the install time of
+   `decision-packet` in UTC. Record that time when you install
+   `decision-packet`.
 
 ## Local development
 

@@ -9,6 +9,11 @@ The script writes <run-dir>/aggregate.txt (tables) and
 to paraphrase). With --runs, the script writes the line of this run to
 <runs.md>. It replaces the line of the same period, or it adds the line.
 
+The last part of aggregate.txt compares the run with baseline.json (the
+counts of the baseline run, next to this script). The comparison is side
+by side, with no verdict. When the version of guide-full.md is not the
+label guide version of the baseline, the script gives no comparison.
+
 The script reads only the label files of the batches in data/batches/.
 It stops when a label row does not have 6 fields, when an ID occurs in two
 label files, or when an item has no label. Run check_labels.py on each
@@ -36,10 +41,11 @@ The follow-up % uses the rule of the first corpus run: a grilling reply
 counts as a decision answer with no second label. Thus the value stays
 comparable with the baseline.
 """
-import argparse, collections, json, math, os, random, sys
+import argparse, collections, json, math, os, random, re, sys
 
 sys.dont_write_bytecode = True  # keep the skill folder free of __pycache__
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from extract import norm_ts  # noqa: E402
 
 FOLLOW = ["explain-background", "verify-existence", "request-experiment", "simplify-or-cut-scope",
@@ -50,6 +56,8 @@ COUNTED = ("agree", "partial", "override")
 OUT = list(COUNTED) + ["no-decision", "no-recommendation"]
 DECIDED = set(COUNTED) | {"no-recommendation"}
 SUFFICIENT = 30
+BASELINE = os.path.join(HERE, "baseline.json")
+GUIDE = os.path.join(HERE, "guide-full.md")
 Pair = collections.namedtuple("Pair", "source cls outcome harness project marked")
 
 
@@ -286,11 +294,203 @@ def build_pairs(run):
     return pairs
 
 
+def guide_version():
+    """Return the version of the label guide (for example "v1").
+
+    Return None when guide-full.md has no "Version:" line, more than one,
+    or a version that is not "v<number>[.<number>...]".
+    """
+    lines = [l for l in open(GUIDE).read().splitlines() if l.startswith("Version:")]
+    m = re.match(r"Version: (v\d+(?:\.\d+)*)\.?(?:\s|$)", lines[0]) if len(lines) == 1 else None
+    return m.group(1) if m else None
+
+
+# One (a) or (b) decision of the baseline time window.
+Decision = collections.namedtuple("Decision", "sid asked answered source decided marked pairs agree follow_ups")
+
+
+def window_decisions(run):
+    """Return the (a) and (b) decisions, each with its follow-ups in the baseline time window.
+
+    An (a) decision is a structured question call with an item that is not
+    a tool error. A (b) decision is a grilling reply. The baseline run used
+    these decisions.
+
+    The window of a decision is in one session. It starts after the answer
+    of the previous (a) or (b) decision, or at the session start. It stops
+    before the question. For a (b) decision, the window stops before the
+    reply, because the records do not keep the time of the grilling round.
+    The reproduction of the baseline table used the same rule. A follow-up
+    is a human message in the window with a follow-up label (main or
+    second). Free-text decisions do not limit a window.
+
+    Each item is a Decision with these fields (and the session and times):
+      source      "a" or "b"
+      decided     the call or reply has a decided item (as for the marker coverage)
+      marked      a decided item has a marker
+      pairs       the counted pairs of the decided items
+      agree       the agree pairs of the decided items
+      follow_ups  the count of follow-up messages in the window
+    """
+    found = []
+    for pids in run.calls.values():
+        if all(run.struct[p]["status"] == "tool-error" for p in pids):
+            continue
+        first = run.struct[pids[0]]
+        done = [p for p in pids if run.struct_decided(p)]
+        outcomes = [run.struct_outcome(p) for p in done]
+        found.append(Decision(first["sid"], norm_ts(first["ts"]), norm_ts(first.get("answer_ts") or first["ts"]),
+                              "a", bool(done), any(run.struct[p].get("markers") for p in done),
+                              sum(o in COUNTED for o in outcomes), outcomes.count("agree"), 0))
+    for rid, gids in run.rounds.items():
+        r = run.recs[rid]
+        t = norm_ts(r["ts"])
+        done = [g for g in gids if run.grill_decided(g)]
+        outcomes = [run.lab_g[g][3] for g in done]
+        found.append(Decision(r["sid"], t, t, "b", bool(done), any(run.grill[g].get("markers") for g in done),
+                              sum(o in COUNTED for o in outcomes), outcomes.count("agree"), 0))
+    fu_times = collections.defaultdict(list)  # session -> times of follow-up messages
+    for rid, r in run.recs.items():
+        if rid not in run.rounds and run.record_follow_ups(rid):
+            fu_times[r["sid"]].append(norm_ts(r["ts"]))
+    out, prev_answer = [], {}
+    for d in sorted(found, key=lambda d: (d.sid, d.asked, d.answered)):
+        after = prev_answer.get(d.sid)
+        n = sum(1 for t in fu_times[d.sid] if (after is None or t > after) and t < d.asked)
+        prev_answer[d.sid] = d.answered
+        out.append(d._replace(follow_ups=n))
+    return out
+
+
+def pct(k, n, digits=1):
+    return f"{100*k/n:.{digits}f}" if n else "-"
+
+
+def interval(k, n, digits=0):
+    """Return the 95% Wilson interval in percent, for example "45-94"; "-" when n is 0."""
+    if not n:
+        return "-"
+    lo, hi = wilson(k, n)
+    return f"{100*max(lo, 0.0):.{digits}f}-{100*min(hi, 1.0):.{digits}f}"
+
+
+def window_cells(decisions):
+    """Return decisions, follow-ups, follow-ups per decision, and the % with 1 or more."""
+    n = len(decisions)
+    if not n:
+        return [0, 0, "-", "-"]
+    k = sum(d.follow_ups for d in decisions)
+    one = sum(1 for d in decisions if d.follow_ups)
+    return [n, k, f"{k/n:.2f}", pct(one, n, 0)]
+
+
+def comparison(run, human, pairs, base):
+    """Return the lines of the comparison with the baseline (no verdict).
+
+    human: (record ID, label, label2) of the human messages. pairs: the
+    pairs of the run. base: the content of the baseline file.
+    """
+    out = []
+    P = lambda *a: out.append(" ".join(str(x) for x in a))
+
+    def table(title, rows, cols):
+        P("")
+        P("### " + title)
+        P("| " + " | ".join(cols) + " |")
+        P("|" + "---|" * len(cols))
+        for r in rows:
+            P("| " + " | ".join(str(x) for x in r) + " |")
+
+    P("")
+    P("## Comparison with the baseline")
+    version = guide_version()
+    if version != base["label_guide"]:
+        P(f"- label guide {version} of guide-full.md is not the label guide {base['label_guide']} "
+          "of the baseline: no direct comparison")
+        return out
+    P(f"- label guide {version}; baseline: {base['source']}")
+    P("- side by side, with no verdict. 95% CI: Wilson interval. A dash: no data.")
+    for note in base.get("notes", []):
+        P(f"- baseline note: {note}")
+
+    # (1) Follow-up % by project tag, with the part of decision-answer messages.
+    groups = collections.defaultdict(lambda: [0, 0, 0])  # human, follow-ups, decision answers
+    for rid, l, l2 in human:
+        fu = norm(l) in FOLLOW_SET or norm(l2) in FOLLOW_SET
+        for g in ("all", run.recs[rid]["project"]):
+            groups[g][0] += 1
+            groups[g][1] += fu
+            groups[g][2] += norm(l) == "decision-answer"
+    rows = []
+    names = ["all"] + sorted(set(groups) - {"all"})
+    for g in names + [g for g in base["follow_up"] if g not in names]:
+        n, k, da = groups.get(g, (0, 0, 0))
+        b = base["follow_up"].get(g)
+        run_cells = [n, k, pct(k, n), interval(k, n, 1), pct(da, n)] if n else ["-"] * 5
+        base_cells = ([b["human"], pct(b["follow_ups"], b["human"]), interval(b["follow_ups"], b["human"], 1),
+                       pct(b["decision_answers"], b["human"])] if b and b["human"] else ["-"] * 4)
+        rows.append([g] + run_cells + base_cells)
+    table("Follow-up % by project tag", rows,
+          ["group", "human msgs", "follow-ups", "follow-up %", "95% CI", "decision-answer %",
+           "baseline human msgs", "baseline follow-up %", "baseline 95% CI", "baseline decision-answer %"])
+
+    # (2) Follow-ups for each decision, with the time window of the baseline run.
+    decisions = window_decisions(run)
+    by_source = {"(a) + (b)": decisions, "(a)": [d for d in decisions if d.source == "a"],
+                 "(b)": [d for d in decisions if d.source == "b"]}
+    rows = []
+    for g in list(by_source) + [g for g in base["window"] if g not in by_source]:
+        b = base["window"].get(g)
+        run_cells = window_cells(by_source[g]) if g in by_source else ["-"] * 4
+        base_cells = ([b["decisions"], f"{b['follow_ups']/b['decisions']:.2f}",
+                       pct(b["with_follow_ups"], b["decisions"], 0)] if b and b["decisions"] else ["-"] * 3)
+        rows.append([g] + run_cells + base_cells)
+    table("Follow-ups for each decision (time window of the baseline run)", rows,
+          ["group", "decisions", "follow-ups", "per decision", "with 1 or more %",
+           "baseline decisions", "baseline per decision", "baseline with 1 or more %"])
+
+    # (3) Agreement by class for the marked (a) + (b) pairs.
+    counted_ab = [p for p in pairs if p.source != "c-free-text" and p.outcome in COUNTED]
+    by_cls = collections.defaultdict(lambda: [0, 0])  # pairs, agree
+    for p in counted_ab:
+        if p.marked:
+            by_cls[p.cls][0] += 1
+            by_cls[p.cls][1] += p.outcome == "agree"
+    suff = lambda n: "yes" if n >= SUFFICIENT else "not sufficient"
+    rows = []
+    for c in list(base["agreement_ab"]) + sorted(set(by_cls) - set(base["agreement_ab"])):
+        n, k = by_cls.get(c, (0, 0))
+        b = base["agreement_ab"].get(c, {"pairs": 0, "agree": 0})
+        rows.append([c, n, pct(k, n, 0), interval(k, n), suff(n),
+                     b["pairs"], pct(b["agree"], b["pairs"], 0), interval(b["agree"], b["pairs"]), suff(b["pairs"])])
+    table("Agreement by class, marked (a) + (b) pairs", rows,
+          ["class", "pairs", "agreement %", "95% CI", "sufficient",
+           "baseline pairs", "baseline agreement %", "baseline 95% CI", "baseline sufficient"])
+
+    # (4) Marked against unmarked decided decisions, and the marker coverage.
+    decided = [d for d in decisions if d.decided]
+    rows = []
+    for name, flag in (("marked", True), ("unmarked", False)):
+        group = [d for d in decided if d.marked == flag]
+        n, k = sum(d.pairs for d in group), sum(d.agree for d in group)
+        rows.append([name] + window_cells(group) + [n, pct(k, n, 0), interval(k, n), suff(n)])
+    table("Marked against unmarked decided (a) + (b) decisions", rows,
+          ["group", "decisions", "follow-ups", "per decision", "with 1 or more %",
+           "pairs", "agreement %", "95% CI", "sufficient"])
+    n_mark = sum(1 for d in decided if d.marked)
+    P("")
+    P(f"- marker coverage: {n_mark} of {len(decided)} decided (a) + (b) decisions "
+      f"({pct(n_mark, len(decided), 0)}{'%' if decided else ''}); baseline: no markers")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="Aggregate the labels of one run.")
     ap.add_argument("run", help="run folder with data/ and labels/")
     ap.add_argument("--runs", help="runs.md file to update")
     args = ap.parse_args()
+    with open(BASELINE) as fh:
+        base = json.load(fh)
     run = Run(args.run)
     missing = run.unlabelled()
     if any(missing):
@@ -425,6 +625,7 @@ def main():
     P("## Marker coverage")
     P(f"- (a) + (b) decisions: {n_dec} ((a) calls {n_a}, (b) rounds {n_b}); with a marker: {n_mark} ({cover})")
     P(f"- marked (a) + (b) pairs: {marked_pairs}{mark_note}")
+    out.extend(comparison(run, human, pairs, base))
 
     with open(os.path.join(args.run, "aggregate.txt"), "w") as fh:
         fh.write("\n".join(out) + "\n")

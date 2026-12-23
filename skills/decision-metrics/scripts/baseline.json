@@ -1,0 +1,39 @@
+{
+ "label_guide": "v1",
+ "source": "baseline run (the first session corpus run): top-level sessions up to 2026-12-20T23:59Z, phases P0 to P5; counts only",
+ "notes": [
+  "follow_up: human messages, messages with a follow-up label (main or second; a grilling reply counts as decision-answer with no second label), and decision-answer messages (main label).",
+  "follow_up all: the baseline run summary shows 49.7%; the counts give 49.77%.",
+  "window: (a) structured question calls with an item that is not a tool error, and (b) grilling replies with a label. Follow-ups are human messages after the previous (a) or (b) decision of the session (or the session start) and before the question; for a grilling reply, before the reply.",
+  "agreement_ab: counted pairs (agree, partial, override) from sources (a) and (b), and the agree pairs, by class."
+ ],
+ "follow_up": {
+  "all": {"human": 2626, "follow_ups": 1307, "decision_answers": 518},
+  "P5": {"human": 148, "follow_ups": 50, "decision_answers": 55},
+  "longhorn": {"human": 2338, "follow_ups": 1198, "decision_answers": 478},
+  "personal": {"human": 288, "follow_ups": 109, "decision_answers": 40}
+ },
+ "window": {
+  "(a) + (b)": {"decisions": 498, "follow_ups": 537, "with_follow_ups": 189},
+  "(a)": {"decisions": 427, "follow_ups": 495, "with_follow_ups": 169},
+  "(b)": {"decisions": 71, "follow_ups": 42, "with_follow_ups": 20},
+  "P2": {"decisions": 49, "follow_ups": 70, "with_follow_ups": 17},
+  "P3": {"decisions": 306, "follow_ups": 359, "with_follow_ups": 123},
+  "P4": {"decisions": 106, "follow_ups": 93, "with_follow_ups": 38},
+  "P5": {"decisions": 37, "follow_ups": 15, "with_follow_ups": 11}
+ },
+ "agreement_ab": {
+  "scope": {"pairs": 88, "agree": 56},
+  "design-approach": {"pairs": 241, "agree": 151},
+  "naming": {"pairs": 23, "agree": 17},
+  "work-plan": {"pairs": 36, "agree": 23},
+  "verification": {"pairs": 85, "agree": 60},
+  "environment": {"pairs": 79, "agree": 57},
+  "vcs-and-publish": {"pairs": 111, "agree": 85},
+  "review-response": {"pairs": 23, "agree": 19},
+  "test-policy": {"pairs": 66, "agree": 60},
+  "process-policy": {"pairs": 41, "agree": 33},
+  "doc-content": {"pairs": 20, "agree": 15},
+  "other": {"pairs": 0, "agree": 0}
+ }
+}

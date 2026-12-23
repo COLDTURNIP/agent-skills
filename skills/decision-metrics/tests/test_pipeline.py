@@ -6,9 +6,12 @@ Usage: python3 -I tests/test_pipeline.py
 The test uses synthetic sessions only. It writes session JSONL files, a
 project tag map, and label files in a temporary directory. It runs the
 scripts through their command lines: extract.py, make_batches.py,
-check_labels.py, aggregate.py, token_check.py, and fork_times.py. Then it
-checks the markers fields, the packet windows, the follow-ups for each
-packet, the runs.md line, and the fork time counts.
+check_labels.py, redact_files.py, token_check.py, aggregate.py,
+show_batch.py, and fork_times.py. Then it
+checks the `markers` fields, the packet windows, the follow-ups for each
+packet, and the runs.md line. It also checks the comparison with the
+baseline (Wilson intervals, "not sufficient" marks, the label guide
+version), the pages of show_batch.py, and the fork time counts.
 """
 import json, os, shutil, subprocess, sys, tempfile
 
@@ -280,6 +283,64 @@ def jsonl(path):
     return [json.loads(l) for l in open(path) if l.strip()]
 
 
+def tables(text):
+    """Return {title: {first cell: other cells}} for the "### " tables of an aggregate text."""
+    out, title = {}, None
+    for line in text.splitlines():
+        if line.startswith("### "):
+            title = line[4:]
+            out[title] = {}
+        elif title and line.startswith("| "):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            out[title].setdefault(cells[0], cells[1:])
+        elif not line.startswith("|"):
+            title = None
+    return out
+
+
+def sufficiency_case(root):
+    """Run the pipeline on one session with marked dialog pairs; return aggregate.txt.
+
+    Call d1 has 30 agree pairs (scope), d2 has 28 agree and 1 override
+    (naming), and d3 has 5 override pairs (work-plan). Call d4 has 2 agree
+    pairs (doc-content); only its first question has a marker.
+    """
+    sessions = os.path.join(root, "suff-sessions")
+    s = Session("S", "2027-01-05T07:00:00.000Z", "/home/someone/s")
+    s.user("2027-01-05T08:00:00.000Z", "go")
+    calls = (("d1", "s-20270105-3030", 30, 1, "scope"), ("d2", "s-20270105-2929", 29, 3, "naming"),
+             ("d3", "s-20270105-0505", 5, 5, "work-plan"), ("d4", "s-20270105-0202", 2, 7, "doc-content"))
+    for cid, pid, n, minute, _ in calls:
+        mark = lambda i: "" if cid == "d4" and i == 1 else f"[packet:{pid}#Q{i + 1}] "
+        s.agent(f"2027-01-05T08:0{minute}:00.000Z", "dialog",
+                [(cid, [(f"{mark(i)}Q{i + 1}?", ["a (Recommended)", "b"]) for i in range(n)])])
+        answers = [{"questionIndex": i, "kind": "single",
+                    "answer": "b" if cid == "d3" or (cid == "d2" and i == 0) else "a (Recommended)"}
+                   for i in range(n)]
+        s.result(f"2027-01-05T08:0{minute + 1}:00.000Z", cid, {"answers": answers})
+    s.write(os.path.join(sessions, "--suff--", "2027-01-05T07-00-00-000Z_S.jsonl"))
+    classes = {cid: cls for cid, _, _, _, cls in calls}
+    tags = os.path.join(root, "suff-projects.tsv")
+    open(tags, "w").write("longhorn\t/synthetic/none/\n")
+    rundir = os.path.join(root, "suff-run")
+    data = os.path.join(rundir, "data")
+    run([os.path.join(SCRIPTS, "extract.py"), "--start", "2027-01-04", "--end", "2027-01-06",
+         "--projects", tags, sessions, data])
+    run([os.path.join(SCRIPTS, "make_batches.py"), data, "100000", "100000"])
+    labels = os.path.join(rundir, "labels")
+    os.makedirs(labels)
+    for name in sorted(os.listdir(os.path.join(data, "batches"))):
+        with open(os.path.join(labels, name.replace(".jsonl", ".tsv")), "w") as f:
+            for x in jsonl(os.path.join(data, "batches", name)):
+                if x["kind"] == "R":
+                    row = [x["id"], "new-task", "-", "-", "-"]
+                else:
+                    row = [x["id"], "decision-answer", "-", x["outcome_by_script"], classes[x["id"].split("#")[0]]]
+                f.write("\t".join(row + ["synthetic note"]) + "\n")
+    run([os.path.join(SCRIPTS, "aggregate.py"), rundir])
+    return open(os.path.join(rundir, "aggregate.txt")).read()
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
         sessions, tags = build(root)
@@ -470,6 +531,88 @@ def main():
         check("aggregate: a batch with no label file fails", "no label file for batch G001" in (
             broken("no-file", lambda d: os.remove(os.path.join(d, "G001.tsv"))) or ""), True)
 
+        # ---- Comparison with the baseline ----
+        cmp = tables(agg)
+        fu = cmp.get("Follow-up % by project tag", {})
+        check("comparison: follow-up % with 95% CI and decision-answer %, by project tag",
+              [fu.get(g) for g in ("all", "longhorn", "personal", "P5")],
+              [["19", "6", "31.6", "15.4-54.0", "36.8", "2626", "49.8", "47.9-51.7", "19.7"],
+               ["10", "3", "30.0", "10.8-60.3", "40.0", "2338", "51.2", "49.2-53.3", "20.4"],
+               ["9", "3", "33.3", "12.1-64.6", "33.3", "288", "37.8", "32.4-43.6", "13.9"],
+               ["-"] * 5 + ["148", "33.8", "26.7-41.7", "37.2"]])
+        w = cmp.get("Follow-ups for each decision (time window of the baseline run)", {})
+        check("comparison: follow-ups for each decision with the baseline window",
+              [w.get(g) for g in ("(a) + (b)", "(a)", "(b)", "P5")],
+              [["10", "3", "0.30", "20", "498", "1.08", "38"],
+               ["8", "3", "0.38", "25", "427", "1.16", "40"],
+               ["2", "0", "0.00", "0", "71", "0.59", "28"],
+               ["-"] * 4 + ["37", "0.41", "30"]])
+        ag = cmp.get("Agreement by class, marked (a) + (b) pairs", {})
+        check("comparison: agreement by class for marked pairs, with the baseline",
+              [ag.get(c) for c in ("scope", "design-approach", "naming", "work-plan", "verification")],
+              [["5", "60", "23-88", "not sufficient", "88", "64", "53-73", "yes"],
+               ["1", "100", "21-100", "not sufficient", "241", "63", "56-69", "yes"],
+               ["1", "100", "21-100", "not sufficient", "23", "74", "54-87", "not sufficient"],
+               ["2", "100", "34-100", "not sufficient", "36", "64", "48-78", "yes"],
+               ["0", "-", "-", "not sufficient", "85", "71", "60-79", "yes"]])
+        check("comparison: all 12 classes of guide v1", sorted(set(ag) - {"class"}),
+              sorted(["scope", "design-approach", "naming", "work-plan", "verification", "environment",
+                      "vcs-and-publish", "review-response", "test-policy", "process-policy", "doc-content", "other"]))
+        mu = cmp.get("Marked against unmarked decided (a) + (b) decisions", {})
+        check("comparison: marked against unmarked decided decisions (no cancelled or late answers)",
+              [mu.get("marked"), mu.get("unmarked")],
+              [["6", "3", "0.50", "33", "9", "78", "45-94", "not sufficient"],
+               ["2", "0", "0.00", "0", "2", "50", "9-91", "not sufficient"]])
+        check("comparison: marker coverage, equal to the marked and unmarked rows and to runs.md",
+              ("- marker coverage: 6 of 8 decided (a) + (b) decisions (75%); baseline: no markers" in agg,
+               "marker coverage 6/8 (75%)" in open(runs).read()), (True, True))
+        check("comparison: the published baseline value 49.7 is shown",
+              "the baseline run summary shows 49.7%; the counts give 49.77%" in agg, True)
+        check("comparison: no verdict word",
+              any(word in agg.lower() for word in ("better", "worse", "improv")), False)
+
+        def other_guide(name, version_line):
+            """Return aggregate.txt of the run with a copy of the scripts whose guide has another version."""
+            scripts = os.path.join(root, name, "scripts")
+            shutil.copytree(SCRIPTS, scripts)
+            guide = os.path.join(scripts, "guide-full.md")
+            text = open(guide).read()
+            open(guide, "w").write(text.replace("Version: v1.", version_line, 1))
+            copy = os.path.join(root, name, "run")
+            shutil.copytree(rundir, copy)
+            run([os.path.join(scripts, "aggregate.py"), copy])
+            return open(os.path.join(copy, "aggregate.txt")).read()
+
+        for name, line, shown in (("guide-v2", "Version: v2.", "v2"), ("guide-v11", "Version: v1.1.", "v1.1"),
+                                  ("guide-none", "Guide v1.", "None"), ("guide-bad", "Version: v1..", "None"),
+                                  ("guide-two", "Version: v1.\nVersion: v2.", "None"),
+                                  ("guide-empty", "Version: v1.\nVersion:", "None"),
+                                  ("guide-space", "Version:  v2.", "None")):
+            text = other_guide(name, line)
+            check(f"comparison: label guide {shown} gives no comparison tables",
+                  (f"- label guide {shown} of guide-full.md is not the label guide v1 of the baseline: "
+                   "no direct comparison" in text, "### " in text), (True, False))
+        suff = tables(sufficiency_case(root))
+        check("sufficiency: 30 marked pairs are sufficient, 29 are not; 0 of 5 gives 0-43",
+              [suff.get("Agreement by class, marked (a) + (b) pairs", {}).get(c, [])[:4]
+               for c in ("scope", "naming", "work-plan", "doc-content")],
+              [["30", "100", "89-100", "yes"], ["29", "97", "83-99", "not sufficient"],
+               ["5", "0", "0-43", "not sufficient"], ["1", "100", "21-100", "not sufficient"]])
+        mu = suff.get("Marked against unmarked decided (a) + (b) decisions", {})
+        check("sufficiency: a call with one marked question is one marked decision with all its pairs",
+              [mu.get("marked"), mu.get("unmarked")],
+              [["4", "0", "0.00", "0", "66", "91", "82-96", "yes"],
+               ["0", "0", "-", "-", "0", "-", "-", "not sufficient"]])
+
+        # ---- Show batch ----
+        for name in batches:
+            path = os.path.join(data, "batches", name)
+            ids = [x["id"] for x in jsonl(path)]
+            pages = [run([os.path.join(SCRIPTS, "show_batch.py"), path, first, count])
+                     for first, count in (("0", "2"), ("2", "1000"))]
+            check(f"show_batch {name}: each page shows its own items",
+                  [[l.split()[1] for l in page.splitlines() if l.startswith("ID ")] for page in pages],
+                  [ids[:2], ids[2:]])
         # ---- Fork times ----
         out = run([os.path.join(SCRIPTS, "fork_times.py"), fork_fixture(root)])
         got = dict(l.split("\t") for l in out.strip().splitlines())
