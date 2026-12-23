@@ -69,17 +69,32 @@ The pi setup has no version control. When you configure a new machine for
    - Before you ask me for a design, scope, or fix-or-not decision, prepare it with `skill://decision-packet`.
    ```
 
+   The rule covers the preparation of a packet. The skill description,
+   which pi always loads, covers the other cases: the answer in a later turn
+   and a rule change.
+
 2. Make sure that pi has the `ask_user_question` tool. The
    `npm:@juicesharp/rpiv-ask-user-question` package gives it.
-3. Create the decision memory, a local jj repository with no remote:
+3. Create the decision memory, a local jj repository with no remote. The
+   command stops at the first error. If the memory folder exists, the
+   command stops and changes nothing: keep that folder, because it can hold
+   your memory.
+
+   If the command stops at a later step, the folder that it made is
+   incomplete. Examine that folder. Remove it by hand. Then run the command
+   again:
 
    ```bash
-   mkdir -p ~/.local/share/agent-decisions/memory
-   cd ~/.local/share/agent-decisions/memory
-   jj git init
-   : > rules.md
-   printf '# Index\n' > INDEX.md
-   jj commit -m "memory: create"
+   (
+     m=~/.local/share/agent-decisions/memory
+     mkdir -p "$(dirname "$m")" &&
+       mkdir "$m" &&
+       cd "$m" &&
+       jj git init &&
+       : > rules.md &&
+       printf '# Index\n' > INDEX.md &&
+       jj commit -m "memory: create"
+   )
    ```
 
 4. For `decision-metrics`, create the project tag map. Each line has a tag
@@ -90,7 +105,7 @@ The pi setup has no version control. When you configure a new machine for
    ```bash
    mkdir -p ~/.local/share/agent-decisions/metrics
    f=~/.local/share/agent-decisions/metrics/projects.tsv
-   [ -e "$f" ] || printf 'longhorn\t%s/\n' "<path of the Longhorn workspace>" > "$f"
+   [ -e "$f" ] || (set -C; printf 'longhorn\t%s/\n' "<path of the Longhorn workspace>" > "$f")
    ```
 
    For the first metric run, `decision-metrics` asks for the install time of
