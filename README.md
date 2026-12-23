@@ -69,7 +69,11 @@ The pi setup has no version control. When you configure a new machine for
    ```markdown
    ## Decisions
    - Before you ask me for a design, scope, or fix-or-not decision, prepare it with `skill://decision-packet`.
+   - When you run `skill://retro`, also check the decision work, and only report it: run the inbox scan of `skill://decision-packet` (with the scan paths of the project adapter, if any), and read the newest END in `~/.local/share/agent-decisions/metrics/runs.md` (no file: use the first START). If the inbox has an item, or 14 days or more passed since that END, propose that I start a new session for it. Do not start the work.
    ```
+
+   Write the first START of the metric (the install time of
+   `decision-packet`, a UTC time) into the second rule.
 
    The rule covers the preparation of a packet. The skill description,
    which pi always loads, covers the other cases: the answer in a later turn
