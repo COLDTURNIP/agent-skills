@@ -25,6 +25,13 @@ Reusable agent skills for coding agents. Installable skills live in
   it with an explanation of each change, and read the user's review notes
   after the review.
 - [`jj-vcs`](./skills/jj-vcs/SKILL.md): Jujutsu (jj) version-control workflow.
+- [`pr-review`](./skills/pr-review/SKILL.md): review a pull request of
+  another person for a user who may not know the domain. Finder agents
+  find the problems, a challenger on another model family judges each
+  finding, and one report gives the issue, the approach of the change, and
+  the findings that stand. The models of the roles come from a
+  `## Model roles` section of the personal instructions file. Nothing is
+  posted to the pull request.
 - [`technical-english`](./skills/technical-english/SKILL.md): write English
   for human readers in ASD-STE100 Simplified Technical English (STE), in any
   project. Covers docs, commit messages, pull request text, review notes, and
