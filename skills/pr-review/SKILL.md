@@ -27,6 +27,19 @@ section or a model is missing, ask the user; use no other model.
 Rule with no exception: the finder and the challenger of one finding are
 of different model families.
 
+## 0. Ask the report language
+
+Before any other step, ask the user which language the report uses: the
+explanation of the issue, the approach, the findings, and the questions
+for the author. Offer the language of the user's message and the language
+of the project as options, and take a third one when the user names it.
+Also ask which language the draft comments use when the project language
+differs from the report language. Wait for the answer; do not assume it
+from the request, from a project rule, or from an earlier session.
+
+Done when the user named the report language and the draft comment
+language, and `context.md` of step 1 will record both.
+
 ## 1. Read
 
 Collect the material into one scratch directory under `/tmp`, so every
@@ -45,7 +58,7 @@ agent reads the same files:
 
 Done when the scratch directory has the pull request text, the issue
 text, the diff, the checkout, and a `context.md` with the base, the head,
-and the paths.
+the paths, and the two languages of step 0.
 
 ## 2. Explain
 
@@ -176,11 +189,11 @@ Sections, in this order:
    author can answer in one sentence.
 6. **Withdrawn**: each withdrawn finding with the reason, one line each.
 7. **Draft comments**: for each kept finding, the text the user can paste
-   into the pull request, one paragraph per comment, in the language of
-   the project, with no tool name, no model name, and no role name. The
+   into the pull request, one paragraph per comment, in the draft comment
+   language of step 0, with no tool name, no model name, and no role name. The
    user posts them; you do not.
 8. **Models**: the model of each role in this run, and the date.
 
-Write the report in the language the user writes in, except the draft
-comments. State what you did not verify: for example that no agent read a
+Write the report in the report language of step 0 and the draft comments
+in the draft comment language of step 0. State what you did not verify: for example that no agent read a
 forbidden source, that the change was not built or run.
