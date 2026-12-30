@@ -62,9 +62,9 @@ JSON
 
 Write one note per logical change, anchored on the line where that change is
 easiest to recognise: `summary` says what changed, `rationale` says why.
-Write both in Simplified Technical English, as the `technical-english` skill
-describes. A
-logical change spanning several hunks or files gets one note, on its most
+Write both in the reply language of the user: the notes are a reply to the
+user, not a file. Write English notes in Simplified Technical English, as the
+`technical-english` skill describes. A logical change spanning several hunks or files gets one note, on its most
 telling line. Keep each note at most 4095 bytes (summary, blank line, and
 rationale): Hunk drops the whole session, the user's notes included, on a
 larger note, so the script applies nothing until every note fits. It names the
@@ -86,7 +86,7 @@ hunk session comment list <id> --type user --json
 
 Handle each note, then answer it in place with
 `hunk session comment add <id> --reply-to <note-id> --summary "<what you did>"`,
-keeping each reply at most 4095 bytes.
+in the language of the notes, keeping each reply at most 4095 bytes.
 After changing code, refresh the same session with
 `hunk session reload <id> -- <arguments from step 1>` and add notes for the new changes.
 This step is complete when every user note has a reply.
